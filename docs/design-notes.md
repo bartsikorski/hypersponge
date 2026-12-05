@@ -1221,3 +1221,58 @@ Everything in section 19.4 is built: `CameraND` for n = 4 with the presets, slic
 14. **Version 0.3.0.**
 
 Still open from 19.4: Bart tries the 4D controls and says which feel wrong, and a 4D bench on the RTX 5060 Ti.
+
+## 23. The interface after mandelscope (5 December 2026)
+
+Bart asked for "a minimal modern UI in the same style as mandelscope" and chose the HUD only, without the old panel as a second style. The plan for this round, with the gamepad and the look, is in the [Hypersponge: gamepad, new interface and look](https://claude.ai/artifact/SDs28VypV6ENxGz9XBDN6c) document. This section records the interface as built. It replaces sections 6.1, 6.2 and 17.6, and the panel layout of 17.5; the fields and ranges of 17.5 stay.
+
+### 23.1 Layout
+
+The picture fills the window. Everything else floats over it, in the theme of mandelscope's Cinematic HUD (`ui/theme.py`): outlined panels at 82% opacity, 2 to 3 pixel rounding, small-caps section labels with a hairline, Inter for labels and JetBrains Mono for numbers, one accent colour.
+
+| Place | Content |
+| --- | --- |
+| Top left | A dot in the accent, HYPERSPONGE, then the shape (for example "4D MENGER SPONGE · DIAGONAL SLICE", with "· LEVEL k" when the max level is set). Under it the picture status (SAMPLE 5/16, READY, SLOW FRAMES · N BANDS) with a thin progress bar |
+| Top right | Icon row: 2D, 3D, 4D; Home, picture (F12), full screen (F11), inset map (M); side panel, controls card (F1) |
+| Right | The side panel under the icon row and above the inset map, 340 pixels wide at scale 1 |
+| Bottom left | The first-run hint in the accent; DEPTH as a large 3 with the exponent, "≈ 10^-x"; a ruler of the depth on a 10, 20, 50, 100 ... scale; chips OVERVIEW or INSIDE, RULE m, FPS and warnings in orange (rows dropped, inside a level k hole) |
+| Bottom right | The inset map on the panel colour with a hairline; left of it the frame time, render scale, table rows and the GPU name |
+| Top centre | Messages (picture saved, errors in coral) as a pill that fades after 4 seconds |
+| Centre | A small reticle while the view moves |
+| Bottom edge | The accumulation progress as a 2 pixel line |
+
+Dark gradients behind the top 130 and bottom 210 pixels keep the readouts legible on the bright sponge, and every readout has a one-pixel shadow. Tab hides everything but the picture; the inset map follows M on its own.
+
+### 23.2 Side panel
+
+A text tab strip as in mandelscope: the current tab shows its icon and name in the accent with a line under it, the others an icon with a tooltip.
+
+| Tab | Content |
+| --- | --- |
+| Explore | Mode (three buttons), Shape (rule m with its label, unlimited levels, max level), View (Reset, Picture, field of view, view distance, inset map) |
+| 4D slice (4D only) | Preset slices as two rows of three, offset, the six plane jogs, auto slide, auto turn with its plane, the ana and h read-out |
+| Look | Style, palette (Levels), background, fog and occlusion (3D, 4D) or inverted (2D), quality |
+| Settings | Accent colour (ice, gold, coral, lime, lilac; gold by default), show hints, interface size for the next start or follow the system, show the welcome card again, the settings file's path, reset all settings, version and OpenGL renderer |
+
+Labels sit above full-width sliders. The 3D and 4D cameras now share the field of view and the view distance (`App.set_fov`, `App.set_view_range`), so the setting is the same in both modes.
+
+### 23.3 Cards
+
+- **Welcome card** on the first start: a modal with seven rows of basic controls and a "Start exploring" button that closes it for good. The Settings tab can show it again.
+- **Controls card** (F1, or the keyboard icon): centred, up to 920 pixels wide, the table of 5.2 in three columns and the two notes. The side panel steps aside while it is open.
+
+### 23.4 Settings saved between runs
+
+`hypersponge/settings.py` keeps `settings.json` in `%APPDATA%\hypersponge` on Windows and in `$XDG_CONFIG_HOME/hypersponge` (or `~/.config/hypersponge`) elsewhere; `HYPERSPONGE_HOME` overrides both. It holds the last mode, accent, panel open and tab, inset map, hints, welcome card seen, interface size, the style settings, field of view, view distance, and the controller fields that the gamepad pull request uses. It is written when the window closes, through a temporary file. A missing or broken file gives the defaults; a value of the wrong kind falls back to its default and a number out of range is clamped, field by field; unknown keys are ignored. Camera positions are not saved, so every start opens in the overview. `gui --mode` still wins over the saved mode. The scripted session never reads or writes the file, and every test gets a settings folder of its own.
+
+### 23.5 Fonts
+
+`hypersponge/assets/fonts` holds Inter (Regular, SemiBold), JetBrains Mono (Regular, Light, Medium) and Font Awesome 6 Free Solid, copied from mandelscope with their SIL OFL 1.1 licences (about 2.2 MB, listed in `THIRD_PARTY_NOTICES.md`). Without them the program falls back to ImGui's own font.
+
+### 23.6 Tests
+
+- `tests/test_settings.py`: round trip, missing and broken files, field-by-field fallback and clamping, the settings folder from the environment, the app applying and collecting settings, `--mode` winning, repaired style values, reset, the scripted session not writing the file, and the HUD's texts (shape, status, ruler, GPU name, chips).
+- The scripted session gains 8 steps, for 76: each panel tab in 4D, two accents, the panel closed and the welcome card. Every step's screenshot shows the HUD, so a look through `report_shots/` reviews the whole interface.
+- Golden pictures are unchanged: F12 and `render` save the picture without the interface.
+
+Version 0.4.0.

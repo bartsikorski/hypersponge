@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+A new interface in the style of mandelscope's Cinematic HUD.
+
+- The picture fills the window. The shape and picture status sit top left, an icon row top right
+  (2D, 3D, 4D, Home, picture, full screen, inset map, panel, controls), the depth as a large
+  power of 3 with a ruler bottom left, and the frame figures beside the inset map bottom right.
+- An outlined side panel with tabs: Explore, 4D slice (in 4D), Look and Settings.
+- Five accent colours (gold by default), Inter and JetBrains Mono fonts, messages as pills at the
+  top, a welcome card on the first start and a new controls card (F1).
+- Settings are saved between runs in `%APPDATA%\hypersponge\settings.json`: the last mode, the
+  look, field of view, view distance, inset map, accent, panel and interface size.
+  `gui --mode` still chooses the start mode when given.
+- The 3D and 4D modes share the field of view and view distance.
+- Tests: settings and HUD texts, and 8 new steps in the scripted session (76 in all).
+
 ## 0.3.0 (stage 3, unreleased)
 
 The 4D sponge, seen through a 3D slice. The Mode group's 4D button now works.

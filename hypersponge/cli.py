@@ -247,7 +247,8 @@ def cmd_bench(args) -> int:
 
 
 def cmd_gui(args) -> int:
-    _check_mode(args.mode)
+    if args.mode is not None:
+        _check_mode(args.mode)
     from .ui.app import run_app
     return run_app(mode=args.mode, size=_size(args.size), selftest=args.selftest)
 
@@ -256,7 +257,7 @@ def build_parser():
     p = argparse.ArgumentParser(prog="hypersponge", description=__doc__)
     sub = p.add_subparsers(dest="cmd")
     g = sub.add_parser("gui", help="open the window (the default)")
-    g.add_argument("--mode", choices=MODES, default="3d")
+    g.add_argument("--mode", choices=MODES, default=None, help="start in this mode (default: the last one used)")
     g.add_argument("--size", default="1600x900")
     g.add_argument("--selftest", metavar="REPORT.json", help="run the scripted session and write a report")
     r = sub.add_parser("render", help="render a still without a window")

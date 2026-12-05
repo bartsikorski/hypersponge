@@ -9,6 +9,7 @@ error, every internal error of the app, and the longest frame.
 from __future__ import annotations
 
 import json
+import os
 import time
 import traceback
 from pathlib import Path
@@ -82,6 +83,10 @@ class SelfTest:
             self.report["gl_errors"].append((self.current, err))
         if self.queue is None:
             self.queue = list(self.steps())
+            only = os.environ.get("HYPERSPONGE_SELFTEST_ONLY")      # comma-separated names, for quick checks
+            if only:
+                keep = set(only.split(","))
+                self.queue = [s for s in self.queue if s[0] in keep]
         if self.gen is None:
             if not self.queue:
                 self.finish()
@@ -579,6 +584,51 @@ class SelfTest:
             spread = float(st.picture().std())
             return {"before": (W0, H0), "after": a.fb, "spread": round(spread, 1), "ok": changed_size and spread > 5}
 
+        def panel_tab(tab):
+            def f():
+                a.settings.panel_open = True
+                a.settings.panel_tab = tab
+                for _ in range(4):
+                    yield
+                from . import panel
+                return {"tab": panel.current_tab(a), "ok": panel.current_tab(a) == tab}
+            return f
+
+        def accent(name):
+            def f():
+                a.settings.accent = name
+                for _ in range(3):
+                    yield
+                from . import theme
+                from ..settings import ACCENTS
+                return {"accent": name, "ok": tuple(theme.ACCENT) == ACCENTS[name]}
+            return f
+
+        def panel_closed():
+            a.settings.panel_open = False
+            for _ in range(3):
+                yield
+            st.pending_shot = "panel_closed"
+            yield
+            a.settings.panel_open = True
+            a.settings.panel_tab = "explore"
+            for _ in range(2):
+                yield
+            return {}
+
+        def welcome_card():
+            from . import hud
+            a.settings.welcome_seen = False
+            for _ in range(4):
+                yield
+            shown = hud.welcome_open()
+            st.pending_shot = "welcome_card_on"
+            yield
+            a.settings.welcome_seen = True
+            for _ in range(3):
+                yield
+            return {"shown": shown, "ok": shown and not hud.welcome_open()}
+
         S = [("startup", startup), ("drag_3d", drag_3d), ("right_drag_3d", right_drag_3d), ("wheel_30", wheel_30)]
         for name in ("levels", "axes", "clay"):
             S.append((f"style_{name}_3d", changed(set_style(style=name))))
@@ -629,11 +679,19 @@ class SelfTest:
               ("offset_end_to_end", offset_end_to_end),
               ("auto_slide_4d", auto_step("auto_slide")),
               ("auto_turn_4d", auto_step("auto_turn")),
+              ("tab_slice_4d", panel_tab("slice")),
+              ("tab_look_4d", panel_tab("look")),
+              ("tab_settings", panel_tab("settings")),
+              ("accent_ice", accent("ice")),
+              ("accent_gold", accent("gold")),
+              ("tab_explore", panel_tab("explore")),
               ("style_wdepth_4d", changed(set_style(style="wdepth"))),
               ("style_axes_4d", changed(set_style(style="axes"))),
               ("dive_4d", dive_4d),
               ("home_4d", home_4d),
               ("mode_3d", to_3d),
+              ("panel_closed", panel_closed),
+              ("welcome_card", welcome_card),
               ("tab", toggle("tab", "ui_visible")),
               ("f1", toggle("f1", "show_help")),
               ("m_key", toggle("m", "show_inset")),

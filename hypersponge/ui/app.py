@@ -12,11 +12,13 @@ from pathlib import Path
 import moderngl
 from imgui_bundle import hello_imgui, imgui
 
+from .. import __version__
+from .. import settings as settings_io
 from ..core.camera import Camera2D, CameraND
 from ..core.rule import Rule
 from ..render.context import GL_REQUIRE, describe
 from ..render.renderer import Renderer
-from ..render.styles import StyleSettings, styles_for
+from ..render.styles import STYLES, StyleSettings, styles_for
 
 MODE_LABELS = {"2d": "2D carpet", "3d": "3D sponge", "4d": "4D sponge"}
 AVAILABLE = ("2d", "3d", "4d")
@@ -68,16 +70,24 @@ def read_input(fb_scale) -> InputSnapshot:
 
 
 class App:
-    def __init__(self, mode: str = "3d", size=(1600, 900), selftest: str | None = None):
-        self.mode = mode
+    def __init__(self, mode: str | None = "3d", size=(1600, 900), selftest: str | None = None,
+                 settings: settings_io.Settings | None = None):
+        # the scripted test runs with the defaults and leaves the user's settings file alone
+        if settings is None:
+            settings = settings_io.Settings(welcome_seen=True) if selftest else settings_io.load()
+        self.settings = settings
+        self.version = __version__
+        self.gl_name = None
+        self.mode = mode if mode is not None else settings.mode
         self.window_size = tuple(size)
         self.style = StyleSettings()
         self.cams = {"2d": Camera2D(Rule(2, 2), *size), "3d": CameraND(Rule(3, 2), *size),
                      "4d": CameraND(Rule(4, 2), *size)}
+        self.moving = False              # the view changed this frame (the HUD's reticle)
         self.sigma_moving = False        # 3D and 4D: the scene scale is still settling after a move
         self.ui_visible = True
         self.show_help = False
-        self.show_inset = True
+        self.show_inset = settings.show_inset
         self.full_screen = False
         self.fb = (0, 0)
         self.fb_scale = (1.0, 1.0)
@@ -94,9 +104,66 @@ class App:
         self.errors = []
         self.ctx = self.renderer = None
         self.selftest = None
+        self.apply_settings()
         if selftest:
             from .selftest import SelfTest
             self.selftest = SelfTest(self, selftest)
+
+    # ---- settings ----------------------------------------------------------------------------
+    def apply_settings(self) -> None:
+        """Take the saved settings into the explorer (startup and Reset all settings)."""
+        s = self.settings
+        self.show_inset = s.show_inset
+        st = StyleSettings()
+        for k, v in (s.style or {}).items():
+            if hasattr(st, k) and isinstance(v, type(getattr(st, k))):
+                setattr(st, k, v)
+        if st.style not in STYLES:
+            st.style = "sponge"
+        st.occlusion = min(1.0, max(0.0, float(st.occlusion)))
+        st.quality = min(1.0, max(0.0, float(st.quality)))
+        if st.palette not in ("pastel", "ember", "ice"):
+            st.palette = "pastel"
+        if st.background not in ("dark", "light"):
+            st.background = "dark"
+        self.style = st
+        self.set_fov(s.fov)
+        self.set_view_range(s.view_range)
+        if self.style.style not in styles_for(self.mode):
+            self.style.style = "sponge"
+
+    def collect_settings(self) -> settings_io.Settings:
+        """The settings as they stand now, for saving."""
+        from dataclasses import asdict
+        s = self.settings
+        s.mode = self.mode
+        s.show_inset = bool(self.show_inset)
+        s.style = asdict(self.style)
+        s.fov = float(self.cams["3d"].fov)
+        s.view_range = float(self.cams["3d"].view_range)
+        return s.clean()
+
+    def save_settings(self) -> bool:
+        if self.selftest is not None:
+            return False
+        return settings_io.save(self.collect_settings())
+
+    def reset_settings(self) -> None:
+        keep_welcome = True
+        self.settings = settings_io.Settings(welcome_seen=keep_welcome)
+        self.apply_settings()
+        self.notify("settings reset to the defaults")
+
+    def set_fov(self, fov: float) -> None:
+        """Field of view of the 3D and 4D cameras (they share it)."""
+        for cam in (self.cams["3d"], self.cams["4d"]):
+            cam.set_fov(float(fov))
+        self.sigma_moving = self.mode != "2d"
+
+    def set_view_range(self, view_range: float) -> None:
+        for cam in (self.cams["3d"], self.cams["4d"]):
+            cam.set_view_range(float(view_range))
+        self.sigma_moving = self.mode != "2d"
 
     # ---- state -------------------------------------------------------------------------------
     @property
@@ -135,7 +202,11 @@ class App:
     def post_init(self):
         self.ctx = moderngl.create_context(require=GL_REQUIRE)
         self.renderer = Renderer(self.ctx)
-        print(f"[hypersponge] OpenGL: {describe(self.ctx)}", flush=True)
+        self.gl_name = describe(self.ctx)
+        print(f"[hypersponge] OpenGL: {self.gl_name}", flush=True)
+
+    def before_exit(self):
+        self.save_settings()
 
     def setup_imgui_config(self):
         io = imgui.get_io()
@@ -157,15 +228,8 @@ class App:
 
     def show_gui(self):
         try:
-            from . import help as help_window
-            from . import inset, panel
-            if self.ui_visible:
-                panel.draw_panel(self)
-            if self.show_inset:
-                inset.draw_inset(self)
-            panel.draw_status(self)
-            if self.show_help:
-                help_window.draw_help(self)
+            from . import hud
+            hud.draw(self)
         except Exception:
             self.internal_error("interface")
 
@@ -292,7 +356,8 @@ class App:
                         turn = (plus in k) - (minus in k)
                         if turn:
                             cam.rotate(axis, 3, turn * TURN_SPEED * dt)
-        if cam.mode != "2d" and cam.key() != key0:
+        self.moving = cam.key() != key0
+        if cam.mode != "2d" and self.moving:
             self.sigma_moving = True
 
     def toggle_full_screen(self) -> None:
@@ -317,9 +382,14 @@ class App:
         return path
 
 
-def run_app(mode: str = "3d", size=(1600, 900), selftest: str | None = None) -> int:
+def run_app(mode: str | None = None, size=(1600, 900), selftest: str | None = None) -> int:
+    from . import theme
     app = App(mode, size, selftest)
+    if theme.ASSETS.exists():
+        hello_imgui.set_assets_folder(str(theme.ASSETS))
     rp = hello_imgui.RunnerParams()
+    if app.settings.ui_scale > 0 and not selftest:
+        rp.dpi_aware_params.dpi_window_size_factor = app.settings.ui_scale
     rp.app_window_params.window_title = "Hypersponge"
     rp.app_window_params.window_geometry.size = tuple(size)
     rp.app_window_params.restore_previous_geometry = not selftest
@@ -340,6 +410,10 @@ def run_app(mode: str = "3d", size=(1600, 900), selftest: str | None = None) -> 
     rp.callbacks.show_gui = app.show_gui
     rp.callbacks.before_swap = app.before_swap
     rp.callbacks.setup_imgui_config = app.setup_imgui_config
+    rp.callbacks.before_exit = app.before_exit
+    rp.callbacks.setup_imgui_style = lambda: theme.setup_style(settings_io.ACCENTS[app.settings.accent])
+    rp.callbacks.default_icon_font = hello_imgui.DefaultIconFont.font_awesome6
+    rp.callbacks.load_additional_fonts = theme.load_fonts
     hello_imgui.run(rp)
     if selftest:
         try:

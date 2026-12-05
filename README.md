@@ -4,9 +4,12 @@ A small desktop explorer for one fractal family in three modes: the Sierpinski c
 Menger sponge (3D) and the 4D Menger sponge seen through a moving 3D slice. All three zoom
 without limit.
 
-**Status: stage 3 of 4.** All three modes work: the 2D carpet, the 3D Menger sponge and the 4D
-sponge seen through a 3D slice that turns and slides. Zoom has no limit in all three. Stage 4
-holds extras that Bart picks after trying stage 3.
+**Status: stage 4, extras.** All three modes work: the 2D carpet, the 3D Menger sponge and the 4D
+sponge seen through a 3D slice that turns and slides. Zoom has no limit in all three. Version
+0.4.0 brings an interface in the style of mandelscope's Cinematic HUD, with settings saved
+between runs.
+
+![The interface in 4D (software OpenGL)](docs/images/interface.jpg)
 
 ![Fourteen stills rendered by the prototype](prototype/images/contact_sheet.png)
 
@@ -36,9 +39,11 @@ point under the cursor, right-drag to slide, W A S D R F to fly, Q E to roll. In
 W A S D to pan, the wheel to zoom about the cursor. In 4D the 3D controls work in the slice,
 and Shift + left-drag turns the slice into the fourth direction, Shift + wheel (or comma and
 period) slides it, and 1 2, 3 4, 5 6 turn right, up or forward into the fourth direction. The
-panel's 4D slice group has six presets, the offset, turns in each plane, auto slide and auto turn.
-Everywhere: Home to reset, Tab to hide the panel, F1 for the controls, M for the inset map, F11
-for full screen, F12 to save a PNG.
+side panel's 4D slice tab has six presets, the offset, turns in each plane, auto slide and auto
+turn. Everywhere: Home to reset, Tab to hide the interface, F1 for the controls, M for the inset
+map, F11 for full screen, F12 to save a PNG. The icon row top right switches modes, and the
+Settings tab picks the accent colour and interface size. Settings are kept in
+`%APPDATA%\hypersponge\settings.json`.
 
 ## What is here
 
@@ -86,4 +91,4 @@ machinery.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The bundled fonts have their own licences, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

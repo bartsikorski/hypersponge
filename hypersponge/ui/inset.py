@@ -11,7 +11,7 @@ from ..core.frame import slice_segments
 from ..render.styles import AXIS_COL
 
 BOX = 200.0               # map size, interface pixels
-MARGIN = 12.0             # from the bottom right corner
+MARGIN = 16.0             # from the bottom right corner
 SCALE_2D = 120.0          # 2D: pixels per world unit, so that the square fills most of the map ...
 FIT = 176.0               # ... unless the view is wider: then the view rectangle fits in this many
 DOT = 3.0                 # a view rectangle smaller than this is drawn as a dot
@@ -111,7 +111,8 @@ def draw_inset(app) -> None:
         return
     dl = imgui.get_background_draw_list()
     V = imgui.ImVec2
-    dl.add_rect_filled(V(x0, y0), V(x1, y1), _col(0, 0, 0, 0.35), 8.0)
+    dl.add_rect_filled(V(x0, y0), V(x1, y1), _col(0.018, 0.026, 0.042, 0.55), 3.0)   # the HUD's panels
+    dl.add_rect(V(x0, y0), V(x1, y1), _col(1.0, 1.0, 1.0, 0.20), 3.0, 1.0)
     cam = app.camera
     if cam.mode != "2d":
         edges, e, tip = geometry_nd(cam.eye_world(), cam.F[:, 2], cam.n, (x0, y0))
