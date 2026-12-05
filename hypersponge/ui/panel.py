@@ -13,7 +13,7 @@ from ..core.rule import MAX_LEVEL_LIMIT, Rule
 from ..render.styles import PALETTES, STYLE_NAMES, styles_for
 from ..settings import ACCENTS, settings_path
 from . import theme
-from .theme import V2, section
+from .theme import V2, V4, section
 
 MODE_ORDER = ("2d", "3d", "4d")
 MODE_SHORT = {"2d": "2D", "3d": "3D", "4d": "4D"}
@@ -28,7 +28,8 @@ GREY = (0.7, 0.72, 0.76)
 
 # (key, label, icon); the 4D tab is shown in 4D only
 TAB_LIST = (("explore", "EXPLORE", fa.ICON_FA_COMPASS), ("slice", "4D SLICE", fa.ICON_FA_CUBES),
-            ("look", "LOOK", fa.ICON_FA_PALETTE), ("settings", "SETTINGS", fa.ICON_FA_GEAR))
+            ("look", "LOOK", fa.ICON_FA_PALETTE), ("controller", "CONTROLLER", fa.ICON_FA_GAMEPAD),
+            ("settings", "SETTINGS", fa.ICON_FA_GEAR))
 
 
 def visible_tabs(mode: str) -> list:
@@ -213,7 +214,50 @@ def tab_settings(app) -> None:
     theme.note(app.gl_name or "")
 
 
-TAB_DRAW = {"explore": tab_explore, "slice": tab_slice, "look": tab_look, "settings": tab_settings}
+def tab_controller(app) -> None:
+    from ..core.pad import PAD_ROWS
+    s = app.settings
+    g = app.gamepad
+    section("Controller")
+    if g is None:
+        theme.note("Controller support is off: the GLFW library was not found.")
+    elif app.pad_name:
+        imgui.text(fa.ICON_FA_GAMEPAD + "  " + app.pad_name)
+    else:
+        theme.note("No controller connected. PlayStation, Xbox and Switch Pro controllers work over USB "
+                   "or Bluetooth; a new one is noticed within a second.")
+    if g is not None and g.error:
+        imgui.text_colored(V4(*ORANGE, 1.0), g.error)
+    _, s.pad_enabled = imgui.checkbox("Use the controller", s.pad_enabled)
+    section("Feel")
+    _, s.pad_speed = _slider_float("Speed", s.pad_speed, 0.25, 4.0, "%.2f x", imgui.SliderFlags_.logarithmic.value)
+    _, s.pad_deadzone = _slider_float("Stick dead zone", s.pad_deadzone, 0.05, 0.4)
+    _, s.pad_invert_look = imgui.checkbox("Invert looking up and down", s.pad_invert_look)
+    _, s.pad_invert_zoom = imgui.checkbox("Swap R2 and L2", s.pad_invert_zoom)
+    section("Buttons")
+    col = 2 if app.mode == "2d" else 3
+    flags = imgui.TableFlags_.row_bg | imgui.TableFlags_.sizing_stretch_prop
+    if imgui.begin_table("##padrows", 2, flags):
+        imgui.table_setup_column("control", imgui.TableColumnFlags_.width_fixed, 118 * theme.S)
+        imgui.table_setup_column("action", 0, 1.0)
+        for row in PAD_ROWS:
+            what = row[col - 1]
+            if not what:
+                continue
+            imgui.table_next_row()
+            imgui.table_next_column()
+            imgui.text(row[0])
+            imgui.table_next_column()
+            imgui.push_text_wrap_pos(0.0)
+            imgui.text_disabled(what)
+            imgui.pop_text_wrap_pos()
+        imgui.end_table()
+    theme.note("A pad that is not recognised: put gamecontrollerdb.txt from SDL_GameControllerDB in the "
+               "settings folder (Settings tab) and restart.")
+
+
+TAB_DRAW = {"explore": tab_explore, "slice": tab_slice, "look": tab_look, "controller": tab_controller,
+            "settings": tab_settings}
 
 
 # ---- status --------------------------------------------------------------------------------------

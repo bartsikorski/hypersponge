@@ -2,7 +2,13 @@
 
 ## 0.4.0 (unreleased)
 
-A new interface in the style of mandelscope's Cinematic HUD.
+A new interface in the style of mandelscope's Cinematic HUD, and game controllers.
+
+- **Game controllers** (PlayStation, Xbox, Switch Pro, ...): left stick flies or pans, right stick
+  turns, R2 / L2 dive in and out, D-pad rises and rolls, R1 is faster. In 4D, hold L1: the right
+  stick turns the slice into the fourth direction and the left stick slides it. Buttons switch
+  mode, style and preset slice, toggle auto slide, reset, and save a picture. A Controller tab
+  sets speed, dead zone and inversion; F1 lists every button.
 
 - The picture fills the window. The shape and picture status sit top left, an icon row top right
   (2D, 3D, 4D, Home, picture, full screen, inset map, panel, controls), the depth as a large
@@ -14,7 +20,9 @@ A new interface in the style of mandelscope's Cinematic HUD.
   look, field of view, view distance, inset map, accent, panel and interface size.
   `gui --mode` still chooses the start mode when given.
 - The 3D and 4D modes share the field of view and view distance.
-- Tests: settings and HUD texts, and 8 new steps in the scripted session (76 in all).
+- Fixed: switching to 2D while the 3D view was still settling raised an error every frame.
+- Tests: settings, HUD texts, the controller mapping with a 3,000-reading fuzz, and 11 new steps in
+  the scripted session (79 in all).
 
 ## 0.3.0 (stage 3, unreleased)
 

@@ -608,7 +608,7 @@ class SelfTest:
             a.settings.panel_open = False
             for _ in range(3):
                 yield
-            st.pending_shot = "panel_closed"
+            st.pending_shot = "panel_closed_on"
             yield
             a.settings.panel_open = True
             a.settings.panel_tab = "explore"
@@ -628,6 +628,70 @@ class SelfTest:
             for _ in range(3):
                 yield
             return {"shown": shown, "ok": shown and not hud.welcome_open()}
+
+        def pad(**kw):
+            from ..core.pad import PadState
+            if a.gamepad is None:                   # no GLFW library found: a stand-in that reads fakes
+                class _Stub:
+                    name, error, fake = "", "", None
+
+                    def poll(self):
+                        return self.fake
+                a.gamepad = _Stub()
+            a.gamepad.fake = PadState.make(**kw)
+
+        def pad_fly_3d():
+            k0, rho0 = a.camera.key(), a.camera.rho()
+            for _ in range(40):
+                pad(ly=-1.0, rx=0.4)
+                yield
+            pad()
+            yield from st.settle()
+            cam = a.camera
+            return {"rho_before": round(rho0, 4), "rho_after": round(cam.rho(), 4),
+                    "ok": cam.key() != k0 and cam.rho() < rho0 and cam.de > 0}
+
+        def pad_4d_layer():
+            pad(pressed=("triangle",))               # next mode: 3D -> 4D
+            yield
+            pad()
+            yield
+            yield
+            in4d = a.mode == "4d"
+            a0 = a.camera.ana().copy()
+            for _ in range(30):
+                pad(pressed=("l1",), rx=1.0, ly=-0.6)
+                yield
+            pad()
+            yield
+            turned = not np.allclose(a.camera.ana(), a0)
+            pad(pressed=("cross",))
+            yield
+            pad()
+            yield
+            auto = a.camera.auto_slide
+            a.camera.auto_slide = False
+            for _ in range(2):                       # 4D -> 2D -> 3D
+                pad(pressed=("triangle",))
+                yield
+                pad()
+                yield
+            a.camera.reset()
+            yield from st.settle()
+            return {"in4d": in4d, "turned": turned, "auto_slide": auto,
+                    "ok": in4d and turned and auto and a.mode == "3d"}
+
+        def pad_tab():
+            a.settings.panel_tab = "controller"
+            for _ in range(4):
+                yield
+            st.pending_shot = "pad_tab_on"
+            yield
+            a.settings.panel_tab = "explore"
+            yield
+            if a.gamepad is not None:
+                a.gamepad.fake = None if type(a.gamepad).__name__ == "_Stub" else a.gamepad.fake
+            return {}
 
         S = [("startup", startup), ("drag_3d", drag_3d), ("right_drag_3d", right_drag_3d), ("wheel_30", wheel_30)]
         for name in ("levels", "axes", "clay"):
@@ -692,6 +756,9 @@ class SelfTest:
               ("mode_3d", to_3d),
               ("panel_closed", panel_closed),
               ("welcome_card", welcome_card),
+              ("pad_fly_3d", pad_fly_3d),
+              ("pad_4d_layer", pad_4d_layer),
+              ("pad_tab", pad_tab),
               ("tab", toggle("tab", "ui_visible")),
               ("f1", toggle("f1", "show_help")),
               ("m_key", toggle("m", "show_inset")),

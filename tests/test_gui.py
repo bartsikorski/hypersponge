@@ -38,7 +38,7 @@ def test_scripted_gui_session(tmp_path):
                 "preset_diagonal", "shift_drag_4d", "shift_wheel_4d", "slide_keys_4d", "turn_keys_4d",
                 "plane_jogs_4d", "offset_end_to_end", "auto_slide_4d", "auto_turn_4d", "tab_slice_4d", "tab_look_4d", "tab_settings", "accent_ice",
                 "accent_gold", "tab_explore", "style_wdepth_4d",
-                "style_axes_4d", "dive_4d", "home_4d", "mode_3d", "panel_closed", "welcome_card", "tab", "f1", "m_key", "f11", "f12", "resize"]
+                "style_axes_4d", "dive_4d", "home_4d", "mode_3d", "panel_closed", "welcome_card", "pad_fly_3d", "pad_4d_layer", "pad_tab", "tab", "f1", "m_key", "f11", "f12", "resize"]
     assert list(steps) == expected
     assert steps["wheel_100"]["depth"] >= 20 and steps["wheel_100"]["covered"] == 0
     assert steps["deep_2d"]["depth"] >= 300 and steps["deep_2d"]["covered"] == 0

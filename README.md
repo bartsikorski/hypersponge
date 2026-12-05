@@ -6,8 +6,8 @@ without limit.
 
 **Status: stage 4, extras.** All three modes work: the 2D carpet, the 3D Menger sponge and the 4D
 sponge seen through a 3D slice that turns and slides. Zoom has no limit in all three. Version
-0.4.0 brings an interface in the style of mandelscope's Cinematic HUD, with settings saved
-between runs.
+0.4.0 brings an interface in the style of mandelscope's Cinematic HUD, settings saved between
+runs, and game controller support.
 
 ![The interface in 4D (software OpenGL)](docs/images/interface.jpg)
 
@@ -44,6 +44,9 @@ turn. Everywhere: Home to reset, Tab to hide the interface, F1 for the controls,
 map, F11 for full screen, F12 to save a PNG. The icon row top right switches modes, and the
 Settings tab picks the accent colour and interface size. Settings are kept in
 `%APPDATA%\hypersponge\settings.json`.
+
+A game controller works too: left stick flies, right stick turns, R2 / L2 dive, and in 4D holding
+L1 turns the sticks into slice controls (F1 lists every button).
 
 ## What is here
 

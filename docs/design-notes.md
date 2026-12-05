@@ -1272,7 +1272,45 @@ Labels sit above full-width sliders. The 3D and 4D cameras now share the field o
 ### 23.6 Tests
 
 - `tests/test_settings.py`: round trip, missing and broken files, field-by-field fallback and clamping, the settings folder from the environment, the app applying and collecting settings, `--mode` winning, repaired style values, reset, the scripted session not writing the file, and the HUD's texts (shape, status, ruler, GPU name, chips).
-- The scripted session gains 8 steps, for 76: each panel tab in 4D, two accents, the panel closed and the welcome card. Every step's screenshot shows the HUD, so a look through `report_shots/` reviews the whole interface.
+- The scripted session gains 8 steps here (76; section 24 adds 3 more): each panel tab in 4D, two accents, the panel closed and the welcome card. Every step's screenshot shows the HUD, so a look through `report_shots/` reviews the whole interface.
 - Golden pictures are unchanged: F12 and `render` save the picture without the interface.
 
 Version 0.4.0.
+
+## 24. Game controller (5 December 2026)
+
+Any controller that GLFW knows (PlayStation, Xbox, Switch Pro and others, over USB or Bluetooth) drives all three modes. The layout follows mandelscope where the two programs overlap: the left stick moves, R2 and L2 zoom, the right stick turns. Bart chose to reach the fourth dimension by holding L1.
+
+### 24.1 Mapping
+
+| Control | 2D carpet | 3D sponge and 4D slice |
+| --- | --- | --- |
+| Left stick | Pan, one view height per second at full tilt | Fly forward, back and sideways, one sigma per second (like W A S D) |
+| Right stick | Up and down zoom | Turn, 100 degrees per second: the object about its centre in overview (as a drag would), look the way the stick points inside |
+| R2 / L2 | Zoom in / out at the centre, 6 notches of 1.25 per second | Fly towards / back from the surface at the centre, 6 wheel notches per second |
+| D-pad up / down | none | Rise / sink (R F) |
+| D-pad left / right | none | Roll (Q E), 90 degrees per second |
+| R1 (hold) | 4 times faster | 4 times faster |
+| L1 (hold), 4D only | none | Right stick turns the slice into w: sideways in (right, ana), up and down in (up, ana); left stick up and down slides the slice (4 notches per second), sideways turns (forward, ana). The 3D motions stop while L1 is held |
+| Cross / A | none | 4D: auto slide on or off |
+| Circle / B | none | 4D: next preset slice |
+| Square / X | Next style | Next style |
+| Triangle / Y | Next mode | Next mode (2D, 3D, 4D) |
+| L3 / R3 (press) | Reset / inset map | Reset / inset map |
+| Options / Menu, Create / View, PS / Xbox | Hide the interface, save the picture, controls card | same |
+
+Sticks have a radial dead zone (0.15 by default) and a squared response, triggers a 6% dead zone and a squared response. The Speed setting multiplies every rate.
+
+### 24.2 Code
+
+- `core/pad.py` is pure Python: `pad_controls(reading, previous buttons, dead zone, invert look, invert zoom) -> PadInput` and `pad_motion(PadInput, mode, dt, speed) -> PadMotion`. No GLFW, no window.
+- `ui/gamepad.py` is mandelscope's: it loads the GLFW library that imgui-bundle ships through ctypes, checks that it is the window's own copy, rescans for a controller once a second, and reads `gamecontrollerdb.txt` from the settings folder for pads GLFW does not know.
+- `App.read_pad` and `App.handle_pad` turn a reading into the camera's existing moves (`fly`, `drag_rotate`, `roll`, `wheel`, `slide`, `rotate`; `Camera2D.fly` and `zoom`), so the motion rule and the leash hold for the controller exactly as for the mouse. The window does not idle while a stick, trigger or button is in use. Connecting and disconnecting show a message.
+- The Controller tab shows the controller's name, an on/off switch, speed (0.25 to 4), dead zone (0.05 to 0.4), invert look, swap R2 and L2, and the button table for the current mode. The controls card (F1) has a second table with the controller, and the welcome card a controller row. The settings are saved with the others (section 23.4).
+- Fixed on the way: switching to 2D while the 3D scene scale was still settling called a method the 2D camera does not have. A mouse click on the 2D button could hit it too; the controller's Triangle found it.
+
+### 24.3 Tests
+
+- `tests/test_pad.py`: the dead zone and response, triggers and pads without triggers, invert look and zoom, pressed-this-frame, the motion each mode takes, the L1 layer in 4D only, sticks moving each mode, every button, the connect message and the off switch, and a fuzz of 3,000 random readings in 3D and 4D (buttons included) that checks the camera never enters solid, stays on its leash and keeps an orthonormal frame.
+- The scripted session drives fake readings: fly in 3D with the left and right sticks, Triangle to 4D, L1 with both sticks, Cross for auto slide, Triangle back to 3D, and a screenshot of the Controller tab. 79 steps in all.
+- A real controller cannot be tested in CI; Bart checks one on his PC.

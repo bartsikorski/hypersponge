@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from imgui_bundle import imgui
 
+from ..core.pad import PAD_ROWS
+
 CONTROLS = [               # (input, 2D, 3D and 4D)
     ("Left-drag", "Pan: the picture follows the mouse",
      "Overview: turn the sponge about its centre. Immersed: look around"),
@@ -63,6 +65,24 @@ def draw_help(app) -> None:
         imgui.table_setup_column("3D AND 4D SPONGE", 0, 1.4)
         imgui.table_headers_row()
         for key, two, three in rows():
+            imgui.table_next_row()
+            imgui.table_next_column()
+            imgui.text(key)
+            imgui.table_next_column()
+            imgui.text_wrapped(two)
+            imgui.table_next_column()
+            imgui.text_wrapped(three)
+        imgui.end_table()
+    imgui.dummy(V2(1, 8 * S))
+    p = imgui.get_cursor_screen_pos()
+    theme.put(dl, theme.font("semibold"), 10.5, p, theme.white(0.74), "GAME CONTROLLER", 0.22, shadow=False)
+    imgui.dummy(V2(1, 18 * S))
+    if imgui.begin_table("padcontrols", 3, flags):
+        imgui.table_setup_column("CONTROLLER", imgui.TableColumnFlags_.width_fixed, 190 * S)
+        imgui.table_setup_column("2D", 0, 1.0)
+        imgui.table_setup_column("3D AND 4D", 0, 1.4)
+        imgui.table_headers_row()
+        for key, two, three in PAD_ROWS:
             imgui.table_next_row()
             imgui.table_next_column()
             imgui.text(key)

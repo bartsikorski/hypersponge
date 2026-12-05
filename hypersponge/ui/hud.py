@@ -93,6 +93,8 @@ def chips(app) -> list:
         out.append("OVERVIEW" if cam.overview() else "INSIDE")
     out.append(f"RULE m = {app.rule.m}")
     out.append(f"{app.fps:.0f} FPS")
+    if app.pad_name:
+        out.append("CONTROLLER")
     return out
 
 
@@ -234,7 +236,7 @@ def icon_row(app, W) -> None:
     if theme.ghost(fa.ICON_FA_TABLE_COLUMNS, "Side panel (Tab hides everything)", app.settings.panel_open):
         app.settings.panel_open = not app.settings.panel_open
     imgui.same_line()
-    if theme.ghost(fa.ICON_FA_KEYBOARD, "Keys and mouse (F1)", app.show_help):
+    if theme.ghost(fa.ICON_FA_KEYBOARD, "Keys, mouse and controller (F1)", app.show_help):
         app.show_help = not app.show_help
     imgui.end()
     imgui.pop_style_var(3)
@@ -294,6 +296,7 @@ WELCOME = [
     (fa.ICON_FA_KEYBOARD, "W A S D  R F", "fly; Q E roll; Shift is faster"),
     (fa.ICON_FA_CUBES, "4D", "Shift + drag turns the slice, Shift + wheel slides it"),
     (fa.ICON_FA_HOUSE, "Home", "back to the overview"),
+    (fa.ICON_FA_GAMEPAD, "Controller", "left stick flies, right stick turns, R2 / L2 dive; hold L1 in 4D"),
     (fa.ICON_FA_CIRCLE_QUESTION, "F1", "every key; Tab hides the interface"),
 ]
 

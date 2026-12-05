@@ -15,6 +15,8 @@ from imgui_bundle import hello_imgui, imgui
 from .. import __version__
 from .. import settings as settings_io
 from ..core.camera import Camera2D, CameraND
+from ..core.frame import PRESETS
+from ..core.pad import PadInput, pad_controls, pad_motion
 from ..core.rule import Rule
 from ..render.context import GL_REQUIRE, describe
 from ..render.renderer import Renderer
@@ -84,6 +86,10 @@ class App:
         self.cams = {"2d": Camera2D(Rule(2, 2), *size), "3d": CameraND(Rule(3, 2), *size),
                      "4d": CameraND(Rule(4, 2), *size)}
         self.moving = False              # the view changed this frame (the HUD's reticle)
+        self.gamepad = None              # ui.gamepad.Gamepad, made in post_init (needs the window's GLFW)
+        self.pad_prev = None             # the controller's buttons last frame
+        self.pad_name = ""
+        self.pad_active = False
         self.sigma_moving = False        # 3D and 4D: the scene scale is still settling after a move
         self.ui_visible = True
         self.show_help = False
@@ -184,6 +190,7 @@ class App:
     def set_mode(self, mode: str) -> None:
         if mode in AVAILABLE and mode in self.cams:
             self.mode = mode
+            self.sigma_moving = mode != "2d"
             if self.style.style not in styles_for(mode):
                 self.style.style = "sponge"
             self.drag = None
@@ -204,6 +211,16 @@ class App:
         self.renderer = Renderer(self.ctx)
         self.gl_name = describe(self.ctx)
         print(f"[hypersponge] OpenGL: {self.gl_name}", flush=True)
+        try:
+            from .gamepad import Gamepad
+            self.gamepad = Gamepad(mappings=settings_io.config_dir() / "gamecontrollerdb.txt")
+            if self.gamepad.lib is not None and not self.gamepad.same_instance_as(
+                    hello_imgui.get_glfw_window_address()):
+                print("[hypersponge] controller: the GLFW library found is not the window's", flush=True)
+                self.gamepad.error = "the GLFW library found is not the window's"
+        except Exception as e:
+            print(f"[hypersponge] controller support off: {e}", flush=True)
+            self.gamepad = None
 
     def before_exit(self):
         self.save_settings()
@@ -257,7 +274,7 @@ class App:
         self.handle_input(inp, dt)
         if self.camera.mode == "4d" and self.camera.step_auto(dt):
             self.sigma_moving = True
-        if self.sigma_moving:
+        if self.sigma_moving and self.camera.mode != "2d":
             self.sigma_moving = self.camera.update_sigma(dt)
         self.renderer.frame(self.camera, self.style)
         self.renderer.present(self.ctx.screen, (0, 0, W, H))
@@ -272,7 +289,7 @@ class App:
             # nothing left to draw and no key held: let hello_imgui wait for input
             auto = self.camera.mode == "4d" and (self.camera.auto_slide or self.camera.auto_turn)
             quiet = (self.renderer.complete and not inp.keys and self.drag is None and not self.sigma_moving
-                     and not auto)
+                     and not auto and not self.pad_active)
             try:
                 hello_imgui.get_runner_params().fps_idling.enable_idling = quiet
             except Exception:
@@ -356,9 +373,92 @@ class App:
                         turn = (plus in k) - (minus in k)
                         if turn:
                             cam.rotate(axis, 3, turn * TURN_SPEED * dt)
-        self.moving = cam.key() != key0
+        pad = self.read_pad()
+        if pad is not None:
+            self.handle_pad(pad, dt)
+        if self.camera is not cam:                # a controller button changed the mode
+            cam = self.camera
+            self.moving = True
+        else:
+            self.moving = cam.key() != key0
         if cam.mode != "2d" and self.moving:
             self.sigma_moving = True
+
+    # ---- game controller -----------------------------------------------------------------------
+    def read_pad(self) -> PadInput | None:
+        g, s = self.gamepad, self.settings
+        if g is None or not s.pad_enabled:
+            self.pad_active = False
+            return None
+        st = g.poll()
+        if g.name != self.pad_name:
+            if g.name:
+                self.notify(f"controller connected: {g.name} (F1 lists the buttons)")
+            elif self.pad_name:
+                self.notify("controller disconnected")
+            self.pad_name = g.name
+        pi = pad_controls(st, self.pad_prev, s.pad_deadzone, s.pad_invert_look, s.pad_invert_zoom)
+        self.pad_prev = st.buttons if st is not None else None
+        self.pad_active = pi.active
+        return pi if st is not None else None
+
+    def handle_pad(self, pi: PadInput, dt: float) -> None:
+        """Sticks and triggers move the camera through its own safe moves; buttons do the common
+        actions (design section 24)."""
+        cam = self.camera
+        m = pad_motion(pi, cam.mode, dt, self.settings.pad_speed)
+        if cam.mode == "2d":
+            if m.pan2d != (0.0, 0.0):
+                cam.fly(m.pan2d[0], m.pan2d[1], 1.0)
+            if m.wheel:
+                cam.zoom(m.wheel, (0.0, 0.0))
+        else:
+            if m.fly_scale > 0:
+                cam.fly(m.fly, m.fly_scale)
+            if m.turn != (0.0, 0.0):
+                # overview: the object turns the way the stick points, like a drag; inside: look that way
+                s = 1.0 if cam.overview() else -1.0
+                cam.drag_rotate(s * m.turn[0], s * m.turn[1], 1.0)
+            if m.roll:
+                cam.roll(m.roll)
+            if m.wheel:
+                cam.wheel(m.wheel, (0.0, 0.0, 1.0))
+            if cam.mode == "4d":
+                if m.slide:
+                    cam.slide(m.slide)
+                for axis, a in enumerate(m.turn4d):
+                    if a:
+                        cam.rotate(axis, 3, a)
+        if pi.active:
+            self.hint = False
+        p = pi.pressed
+        if "cross" in p and cam.mode == "4d":
+            cam.auto_slide = not cam.auto_slide
+            self.notify("auto slide " + ("on" if cam.auto_slide else "off"))
+        if "circle" in p and cam.mode == "4d":
+            names = list(PRESETS)
+            i = names.index(cam.preset_name) if cam.preset_name in names else -1
+            cam.preset(names[(i + 1) % len(names)])
+            self.notify(f"{cam.preset_name} slice")
+        if "square" in p:
+            names = styles_for(self.mode)
+            i = names.index(self.style.style) if self.style.style in names else -1
+            self.style.style = names[(i + 1) % len(names)]
+            self.notify(f"style: {self.style.style}")
+        if "l3" in p:
+            cam.reset()
+        if "r3" in p:
+            self.show_inset = not self.show_inset
+        if "options" in p:
+            self.ui_visible = not self.ui_visible
+        if "create" in p:
+            self.screenshot_request = True
+        if "ps" in p:
+            self.show_help = not self.show_help
+        if "triangle" in p:
+            order = ("2d", "3d", "4d")
+            self.set_mode(order[(order.index(self.mode) + 1) % 3])
+            self.notify(MODE_LABELS[self.mode])
 
     def toggle_full_screen(self) -> None:
         if not self.full_screen:
