@@ -1377,3 +1377,67 @@ The level table does not change: each row still gives the middle third of the ca
 - `test_mask.py`: preset counts and names, masks that equal m rules, bad masks, boxes hold only removed cells and match their packed codes, saving, the shape list, the command line options, the editor's toggle.
 - Scripted session: Vicsek cross and snowflake in 3D, a piece toggled and back in 3D and 2D, saltire in 2D, Corners removed in 4D and back to m = 2.
 
+
+## 27. The simplex family, corner form (6 December 2026)
+
+Stage 4 item, approved by Bart on 6 December ("Corner first, regular later"): the Sierpinski triangle, tetrahedron and pentatope with unlimited zoom, drawn in their corner form, which is the same rule as the sponges with halves instead of thirds. The regular form (an affine shear of the same shapes) comes in its own change.
+
+![The simplex family in 0.7.0: the tetrahedron, a dive into it, the diagonal and Dust slices of the pentatope, the triangle and the halving rule m = 3](images/simplices.jpg)
+
+### 27.1 The rule
+
+`Rule(n, m, max_level, mask, base)`. With base 2 a cell splits into 2^n halves per level and digit 1 means the upper half. A point is removed at level k when at least m of its level-k binary digits are 1. With m = 2 the kept set is the points whose coordinates have no binary digit 1 in common: the corner Sierpinski triangle (vertices (0, 0), (1, 0), (0, 1)), tetrahedron and pentatope. m > 2 (3D and 4D) is named "Halving rule". m = 1 would keep one point and is not offered; kept pieces (masks) are for base 3 only.
+
+Positions are base-b digits: `Pos(O, f, E, b)` with x = (O + f) b^-E, so every place that used 3 uses the rule's base (`Camera.B`, the unit, rescale, the exact fractions). The exact part of the level table reaches the same distance as in base 3: `T_EXACT_B = {3: 36, 2: 57}` and `FINE_DEPTH_B = {3: 26, 2: 41}` (2^57 ~ 3^36, 2^41 ~ 3^26). The row's slab is [lo, hi] = the upper half of its period 2w; the shader reads the period with `mod(u + w/2, 2w) - w/2` for far points (`uBase`), and the exact branch covers |u - w/2| <= w. In the first quarter of a period the previous period's slab is the nearer one, so the row is shifted back one period there.
+
+### 27.2 Where it shows
+
+- **Explore tab.** The shape list ends with the simplex of the mode (Sierpinski triangle, tetrahedron, pentatope). The m slider appears only where it has a choice (3D: 2 or 3, 4D: 2 to 4) and a note explains the halving rule.
+- **HUD and status.** The depth reads 2^-E and the ruler "powers of 2"; the status line names the shape.
+- **Command line.** `render --simplex` (with `--m` for the halving rules); the summary line prints the depth in the rule's base.
+- **Settings.** The family is saved with the shape of each mode. Changing the family resets the view, because positions are kept in the rule's base.
+
+### 27.3 Walls of many levels meet
+
+In base 3 a point is a wall of at most one level per axis. In base 2 the walls of level k are the multiples of 2^-k, so x = 1/2 is a wall of every level, and next to such a point every level has a removed piece within reach. Two things follow.
+
+- **The level table.** The coarse candidates (section 13.3) are cut by digit classes (`_b2_classes`): per axis and level the slab within reach is EMPTY (digit 0), FULL (digit 1, both walls out of reach), RUN (in the run of equal digits that ends the row, the same for every level of the run) or next to one wall of one level. A level is a candidate when m axes are not EMPTY; equal class columns are looked at once, and a level whose region lies inside a coarser candidate's is dropped. Then `_b2_prune` drops any row wider than 2 far whose removed region within `far` lies inside an earlier row's, axis by axis. Pictures do not change; the table stays short at any depth.
+- **Ties.** Walls of several levels (and the cube's faces) lie in one plane, so two rows can give the same term on a face and float noise picks either. The shader test counts a pixel as right when its row ties with numpy's.
+
+### 27.4 The 2D anchor
+
+The 2D camera keeps the view's anchor on material (section 15.1). In base 3 that is a cell's lower edge; in base 2 the lower edges are knife edges that float rounding can push into a hole. The anchor moves to the cell's diagonal u + v = 1 instead: the two fractions have complementary digits there, so it stays kept at every level below and under rounding. It is at most 0.71 of the cell away. Pixel centres often land exactly on dyadic walls, and a point on a hole's wall reads as kept while the cell that holds it (`floor`) is in the hole; then the anchor goes to the diagonal of the nearest kept neighbour cell (`_cell_kept` asks `removal_row` at the cell's centre), at most about 1.2 cells away, which is under a pixel.
+
+### 27.5 The top slab
+
+The slab of a level that ends on the cube's upper face (digit 1 all the way to the face) is cut off by the face, so the estimator saw a thin wall of kept material on the face: ghost faces and edge lines at the cube's upper sides. The top slab now goes on past the face (on that axis its distance is `pl - q`), and every point past an upper face is treated as on it (`q` clamped to the box's upper face) so the estimate stays 1-Lipschitz. The box term still rejects points outside.
+
+### 27.6 Holes that meet face to face
+
+A hole of level k can touch a hole of a coarser level face to face along a dyadic plane. Each row's term alone is 0 on that plane, so the marcher saw a paper-thin sheet between the two holes. `mergeTerm` keeps, per axis, the last row with the point outside its slab (where the coarser slab above starts) and the last row with it inside (that slab's lower wall), with their widths and the (m-1)-th smallest distance of the other axes there. When a slab of this row meets the remembered one on its axis, the term of the box that joins the two slabs is added. The exact, numpy, scalar and shader estimators all do this (`_MergeExact`, `merge_terms`, `_de_scalar_b2`, `deBase2`), and the lower-bound and Lipschitz tests hold.
+
+### 27.7 False hits where three holes meet
+
+Where three or more removed regions of different levels meet at a line or a point, the estimate can still fall towards 0 off the shape (about 0.0003 to 0.004 of the true distance close to such corners). The marcher stopped there and drew thin lines and dots in empty space. A hit is now checked: `falseHit` takes the finest row in use at the pixel's detail (width w >= lodcut) and the cells of that row within r = min(0.5 foot, 0.5 w) of the point (its own cell and, per axis, the neighbour across a wall closer than r: at most 2^n cells). Each cell of the finest row is wholly kept or wholly removed by every row in use, so `removalRow` at its centre decides it. When every one is removed nothing of the shape is within r in the max norm, the hit is false and the ray steps on by r. Only base 2 does this, so the base-3 pictures stay bit for bit; the check runs once per hit, not per step. The numpy marcher (`false_hit`) and the camera's scalar ray (`_false_hit_scalar`, for the motion rule and the orbit point) do the same.
+
+### 27.8 Start views and slices
+
+From the sponge's start eye the corner tetrahedron is seen along the line through two opposite edge midpoints, where it looks like a flat square, and the cube's centre lies outside it. For the corner simplices (base 2 and m = 2; `Camera.simplex`) the camera looks at the simplex's centroid (1/(n+1) on each axis), from another side (`START_2`), and the overview radius is the simplex's. The halving rules (m > 2) fill most of the cube and keep the cube's centre, start view and presets; changing m between the two moves the centre and, in overview, resets the view. The 4D slices have their own presets, placed where they cut the pentatope:
+
+| Preset | Slice | What it shows |
+| --- | --- | --- |
+| Corner | w = 1/64 | nearly the corner tetrahedron, a facet of the pentatope |
+| Dust | w = 1/3 | a tetrahedral dust of dimension 1 (w takes every second binary place) |
+| Diagonal (start) | x + y + z + w = 1/2 | exactly the regular Sierpinski tetrahedron, with vertices e_i / 2 |
+| Face diagonal | z + w = 1/3 | |
+| Cell diagonal | y + z + w = 1/3 | |
+| Generic | through the centroid along (1, 2, 3, 4) | |
+
+The diagonal slice is regular because the coordinates have no binary digit in common, so their sum has no carries: the points with sum 1/2 have exactly one coordinate with digit 1 at every place from the second on, which is the Sierpinski tetrahedron of the four points e_i / 2. A preset may carry its own start eye (the diagonal one does). The inset map draws the simplex's edges and the cross-section of its triangles instead of the cube's.
+
+### 27.9 Tests
+
+- `test_sdf.py`: sign, lower bound, usefulness (above 0.4 of the true distance) and Lipschitz of the base-2 estimate against brute force in 2D, 3D and 4D; table, exact fractions, removal levels and the scalar twin agree; `falseHit` never calls a hit false with the shape within r and catches the corner hits; every hit of the numpy marcher on the level-3 tetrahedron has the shape within half a footprint.
+- `test_levels.py`: within `far` of the camera the pruned base-2 table removes exactly the exact rule's points (cameras next to dyadic walls included), and a deep dyadic camera builds its table fast. `test_shader.py`: four base-2 marcher scenes (overview and dives to copy corners, where many levels meet) against numpy. `test_carpet.py`: five triangle cases. `test_camera.py`, `test_camera2d.py`: the controls in base 2, the wheel aimed at a deep corner, the anchor, and a family change resetting the view.
+- `test_camera2d.py` also starts the zoom on the wall of the level-1 hole (x = 1/2) and checks that 60 notches never end in a hole. The scripted session's cursor helper asks for material a twentieth of a pixel away on each axis, so it never picks a point on the wall between two holes.
+- Scripted session: the tetrahedron, a dive into it, the halving rule, the triangle and a deep triangle zoom, the pentatope and a dive, and back to the sponges.

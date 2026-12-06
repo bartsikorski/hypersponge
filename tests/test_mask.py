@@ -78,15 +78,26 @@ def test_saved_shapes_round_trip():
         assert rule_io.from_dict(r.n, rule_io.to_dict(r)) == r
     assert rule_io.from_dict(3, {"m": 9, "keep": "abc"}) == Rule(3, 2)
     assert rule_io.from_dict(3, {"m": 2, "keep": "1" * 27}) == Rule(3, 2)
+    for r in (Rule(2, 2, base=2), Rule(4, 3, 7, base=2)):
+        assert rule_io.from_dict(r.n, rule_io.to_dict(r)) == r
+    assert rule_io.from_dict(3, {"m": 1, "base": 2}) == Rule(3, 2, base=2)
+    assert rule_io.from_dict(3, {"m": 2, "base": 5}) == Rule(3, 2)
+    assert rule_io.from_dict(2, {"m": 2, "base": 2, "keep": "010111010"}) == Rule(2, 2)
 
 
 def test_shape_choices():
     for n in (2, 3, 4):
         ch = rule_io.shape_choices(n)
-        assert [c[2] for c in ch[:n]] == list(range(1, n + 1))
-        kept = [c[1] for c in ch[n:]]
+        assert [c[1]["m"] for c in ch[:n]] == list(range(1, n + 1))
+        assert all(c[1]["mask"] is None and c[1]["base"] == 3 for c in ch[:n])
+        kept = [c[1]["mask"] for c in ch[n:-1]]
         assert len(set(kept)) == len(kept) and all(k is not None for k in kept)
-    assert len(rule_io.shape_choices(2)) == 2 + 3          # 2D corners removed is the Vicsek cross
+        assert ch[-1][1] == {"m": 2, "mask": None, "base": 2}
+        for label, choice in ch:
+            r = Rule(n, choice["m"], 5, choice["mask"], choice["base"])
+            assert [rule_io.matches(r, c) for _, c in ch].count(True) == 1, label
+    # 2D: the 2 m rules, 3 kept-piece shapes (corners removed is the Vicsek cross), the triangle
+    assert len(rule_io.shape_choices(2)) == 2 + 3 + 1
 
 
 def test_settings_keep_shapes(tmp_path, monkeypatch):

@@ -16,7 +16,6 @@ from imgui_bundle import hello_imgui, imgui
 from .. import __version__
 from .. import settings as settings_io
 from ..core.camera import Camera2D, CameraND
-from ..core.frame import PRESETS
 from ..core.pad import PadInput, pad_controls, pad_motion
 from ..core import rule as rule_io
 from ..core.rule import Rule
@@ -190,14 +189,22 @@ class App:
     def rule(self) -> Rule:
         return self.camera.rule
 
-    def set_rule(self, m: int | None = None, max_level="keep", mask="keep") -> None:
-        """Change the shape: m (back to the m rule), the max level, or the kept pieces (a tuple
-        of 3^n 0/1 values, design 26)."""
+    def set_rule(self, m: int | None = None, max_level="keep", mask="keep", base="keep") -> None:
+        """Change the shape: m (back to the m rule), the max level, the kept pieces (a tuple of
+        3^n 0/1 values, design 26) or the family (base 3 sponges, base 2 simplices, design 27)."""
         r = self.rule
         if m is not None and mask == "keep":
             mask = None
-        new = Rule(r.n, r.m if m is None else int(m), r.max_level if max_level == "keep" else max_level,
-                   r.mask if mask == "keep" else mask)
+        if mask not in ("keep", None) and base == "keep":
+            base = 3
+        b = r.base if base == "keep" else int(base)
+        mk = r.mask if mask == "keep" else mask
+        if b == 2:
+            mk = None
+        m_new = r.m if m is None else int(m)
+        if b == 2:
+            m_new = max(m_new, 2)
+        new = Rule(r.n, m_new, r.max_level if max_level == "keep" else max_level, mk, b)
         if new != r:
             self.camera.set_rule(new)
             self.sigma_moving = self.camera.mode != "2d"
@@ -457,7 +464,7 @@ class App:
             cam.auto_slide = not cam.auto_slide
             self.notify("auto slide " + ("on" if cam.auto_slide else "off"))
         if "circle" in p and cam.mode == "4d":
-            names = list(PRESETS)
+            names = list(cam.presets)
             i = names.index(cam.preset_name) if cam.preset_name in names else -1
             cam.preset(names[(i + 1) % len(names)])
             self.notify(f"{cam.preset_name} slice")

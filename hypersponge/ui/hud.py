@@ -92,7 +92,8 @@ def chips(app) -> list:
     if cam.mode != "2d":
         out.append("OVERVIEW" if cam.overview() else "INSIDE")
     r = app.rule
-    out.append(f"RULE m = {r.m}" if r.mask is None else f"GRID {r.kept_cells()}/{3 ** r.n}")
+    out.append(f"RULE m = {r.m}" + (" · HALVES" if r.base == 2 else "") if r.mask is None
+               else f"GRID {r.kept_cells()}/{3 ** r.n}")
     out.append(f"{app.fps:.0f} FPS")
     if app.pad_name:
         out.append("CONTROLLER")
@@ -160,9 +161,10 @@ def overlay(app, W, H) -> None:
     if app.hint and app.settings.show_hints:
         put(dl, medium, 10, V2(x0, y0 - 26 * S), A, hint_text(app), 0.14)
     put(dl, sb, 10, V2(x0, y0), white(0.78), "DEPTH", 0.32)
-    w3 = put(dl, light, 46, V2(x0, y0 + 18 * S), white(0.97), "3")
+    base = app.rule.base
+    w3 = put(dl, light, 46, V2(x0, y0 + 18 * S), white(0.97), str(base))
     we = put(dl, light, 22, V2(x0 + w3 + 3 * S, y0 + 18 * S), white(0.97), f"-{E}" if E else "0")
-    ten = f"≈ 10^-{E * math.log10(3.0):.1f}" if E else "WHOLE SHAPE"
+    ten = f"≈ 10^-{E * math.log10(base):.1f}" if E else "WHOLE SHAPE"
     put(dl, mono, 12, V2(x0 + w3 + we + 16 * S, y0 + 46 * S), white(0.7), ten, 0.06)
     rw, ry = min(420 * S, W * 0.4), y0 + 84 * S
     m = ruler_max(max(1.0, E))
@@ -176,7 +178,7 @@ def overlay(app, W, H) -> None:
                     white(0.55 if major else 0.4), 1.0)
     dl.add_circle_filled(V2(x0 + rw * frac, ry), 3.5 * S, A)
     put(dl, mono, 9, V2(x0, ry + 9 * S), white(0.55), "0", 0.12)
-    lbl = "DEPTH · POWERS OF 3"
+    lbl = f"DEPTH · POWERS OF {base}"
     put(dl, mono, 9, V2(x0 + rw / 2 - theme.spaced_w(mono, 9, lbl, 0.12) / 2, ry + 9 * S), white(0.55), lbl, 0.12)
     ms = f"{m:g}"
     put(dl, mono, 9, V2(x0 + rw - theme.spaced_w(mono, 9, ms, 0.12), ry + 9 * S), white(0.55), ms, 0.12)
