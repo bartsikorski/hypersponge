@@ -28,6 +28,7 @@ terminal in the repository folder:
 run.bat                                     the window (same as: uv run hypersponge)
 run.bat render -o sponge.png --dive 200 --cursor 30,-12
 run.bat render -o slice.png --mode 4d --preset generic --style wdepth
+run.bat render -o cross.png --shape vicsek-cross --style levels
 run.bat render -o deep.png --mode 2d --dive 1500 --cursor 137.5,-120.5
 run.bat info                                OpenGL details and the shader checks
 run.bat bench                               frame times on this GPU
@@ -40,8 +41,9 @@ cursor, right-drag to slide, W A S D R F to fly, Q E to roll. In 2D: drag or
 W A S D to pan, the wheel to zoom about the cursor. In 4D the 3D controls work in the slice,
 and Shift + left-drag turns the slice into the fourth direction, Shift + wheel (or comma and
 period) slides it, and 1 2, 3 4, 5 6 turn right, up or forward into the fourth direction. The
-side panel's 4D slice tab has six presets, the offset, turns in each plane, auto slide and auto
-turn. Everywhere: Home to reset, Tab to hide the interface, F1 for the controls, M for the inset
+Explore tab's shape list and grid editor make other shapes: click the pieces of a cell to keep
+or remove them (Vicsek cross, snowflake and others are in the list). The side panel's 4D slice
+tab has six presets, the offset, turns in each plane, auto slide and auto turn. Everywhere: Home to reset, Tab to hide the interface, F1 for the controls, M for the inset
 map, F11 for full screen, F12 to save a PNG. The icon row top right switches modes, and the
 Settings tab picks the accent colour and interface size. Settings are kept in
 `%APPDATA%\hypersponge\settings.json`.

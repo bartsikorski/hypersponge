@@ -18,6 +18,7 @@ from .. import settings as settings_io
 from ..core.camera import Camera2D, CameraND
 from ..core.frame import PRESETS
 from ..core.pad import PadInput, pad_controls, pad_motion
+from ..core import rule as rule_io
 from ..core.rule import Rule
 from ..render.context import GL_REQUIRE, describe
 from ..render.renderer import Renderer
@@ -138,6 +139,11 @@ class App:
         self.style = st
         self.set_fov(s.fov)
         self.set_view_range(s.view_range)
+        for mode, cam in self.cams.items():
+            saved = s.shapes.get(mode)
+            r = rule_io.from_dict(cam.rule.n, saved) if saved else Rule(cam.rule.n, 2)
+            if r != cam.rule:
+                cam.set_rule(r)
         if self.style.style not in styles_for(self.mode):
             self.style.style = "sponge"
 
@@ -150,6 +156,7 @@ class App:
         s.style = asdict(self.style)
         s.fov = float(self.cams["3d"].fov)
         s.view_range = float(self.cams["3d"].view_range)
+        s.shapes = {mode: rule_io.to_dict(cam.rule) for mode, cam in self.cams.items()}
         return s.clean()
 
     def save_settings(self) -> bool:
@@ -183,9 +190,14 @@ class App:
     def rule(self) -> Rule:
         return self.camera.rule
 
-    def set_rule(self, m: int | None = None, max_level="keep") -> None:
+    def set_rule(self, m: int | None = None, max_level="keep", mask="keep") -> None:
+        """Change the shape: m (back to the m rule), the max level, or the kept pieces (a tuple
+        of 3^n 0/1 values, design 26)."""
         r = self.rule
-        new = Rule(r.n, r.m if m is None else int(m), r.max_level if max_level == "keep" else max_level)
+        if m is not None and mask == "keep":
+            mask = None
+        new = Rule(r.n, r.m if m is None else int(m), r.max_level if max_level == "keep" else max_level,
+                   r.mask if mask == "keep" else mask)
         if new != r:
             self.camera.set_rule(new)
             self.sigma_moving = self.camera.mode != "2d"

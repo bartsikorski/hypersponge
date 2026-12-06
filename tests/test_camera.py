@@ -256,3 +256,46 @@ def test_orbit_fuzz_never_enters_solid():
                 assert cam.de > 0.0
                 assert np.linalg.norm(cam.eye_world() - cam.c) <= LEASH + 1e-9
             cam.update_sigma()
+
+
+# ---- shapes from a grid of kept pieces (design 26) ----------------------------------------------
+@pytest.mark.parametrize("n,name,dive", [(3, "Vicsek cross", 40), (3, "Mosely snowflake", 60),
+                                         (3, "Vicsek saltire", 20), (4, "Corners removed", 40),
+                                         (4, "Vicsek cross", 10)])
+def test_mask_fuzz_never_enters_solid(n, name, dive):
+    """Every control on mask shapes; the eye is checked against the exact digit rule."""
+    from fractions import Fraction
+
+    from hypersponge.core import mask as masks
+    from hypersponge.core.sdf import removal_level
+    rule = Rule(n, 2, mask=masks.preset(name, n))
+    mk = rule.cut
+    rnd = random.Random(n * 100 + dive)
+    rng = np.random.default_rng(dive)
+    cam = CameraND(rule, 640, 400)
+    for _ in range(dive):
+        cam.wheel(1, (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.2, 0.2), 1.0))
+    for step in range(500):
+        r = rnd.random()
+        d = (rnd.uniform(-0.45, 0.45), rnd.uniform(-0.3, 0.3), 1.0)
+        if r < 0.30:
+            cam.wheel(rnd.choice((1, 1, 2, -1)), d)
+        elif r < 0.45:
+            cam.drag_rotate(rnd.uniform(-60, 60), rnd.uniform(-60, 60))
+        elif r < 0.65:
+            cam.fly(rng.normal(0, 1, 3), rnd.uniform(0.005, 0.05), rnd.random() < 0.3)
+        elif r < 0.75:
+            cam.pan(rnd.uniform(-80, 80), rnd.uniform(-80, 80), cam.grab(d[:2]))
+        elif r < 0.85:
+            cam.orbit(rnd.uniform(-60, 60), rnd.uniform(-60, 60), cam.orbit_pivot((d[0] * 300, d[1] * 300)))
+        elif r < 0.92 and n == 4:
+            cam.slide(rnd.choice((-2, -1, 1, 2)))
+        else:
+            cam.update_sigma(0.05)
+        assert cam.de > 0
+        assert np.linalg.norm(cam.eye_world() - cam.c) <= LEASH + 1e-9
+        if step % 25 == 0:
+            x = cam.pos.exact()[:n]
+            if all(0 <= v < 1 for v in x):
+                assert removal_level(x, mk, cam.depth + 30) > 0, "eye inside the solid"
+            assert all(isinstance(v, Fraction) for v in x)

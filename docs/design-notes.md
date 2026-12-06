@@ -22,7 +22,7 @@ The decisions below come from the [briefing](https://claude.ai/artifact/V4XvDH4w
 | D7 3D renderer | Distance-estimator ray marching |
 | D8 Zoom | Unlimited |
 | D9 Styles | Level colours, axis colours, clay, w-depth (4D), and a yellow "sponge" material |
-| D10 Shape options | The m slider only. The click-to-edit grid of kept pieces is left for later |
+| D10 Shape options | The m slider only. The click-to-edit grid of kept pieces is left for later (built in December, section 26) |
 | D11 Testing | Full: exact-arithmetic ground truth, shader-versus-CPU checks, image tests, fuzzing, scripted GUI session, CI |
 | D12 Staging | Four stages, one pull request each |
 
@@ -1339,4 +1339,41 @@ Three of the stage 4 items, all approved by Bart on 5 December.
 - `hypersponge/software.py` is mandelscope's CPU mode without the automatic fallback (hypersponge needs only OpenGL 3.3, which nearly every driver has). `--software` or `--cpu` before any command, or `HYPERSPONGE_SOFTWARE=1`, selects llvmpipe: on Linux with environment variables, on Windows by loading Mesa's `opengl32.dll` by full path before GLFW, Dear ImGui and moderngl load OpenGL. Mesa is looked for in `HYPERSPONGE_MESA_DIR`, next to the exe in `software\`, in the source folder's `software\` and in `%LOCALAPPDATA%\hypersponge\mesa`; `get-mesa` downloads the latest build from github.com/mmozeiko/build-mesa.
 - The `windows` CI job: install, `get-mesa`, `--software info`, all tests in CPU mode, the scripted session, then the PyInstaller build and a start of the built `hypersponge-cli.exe --software info`.
 - Tests: `test_software.py` (flags, archive choice, renderer names); the conftest switches to llvmpipe when `HYPERSPONGE_SOFTWARE=1`.
+
+## 26. Shapes from a grid of kept pieces (6 December 2026)
+
+Stage 4 item, approved by Bart on 5 December: D10's other option.
+
+### 26.1 The rule
+
+A mask lists, for each of the 3^n sub-cubes of a cell, whether it is kept. A sub-cube is a digit vector d with d_i in {0, 1, 2}, numbered index(d) = d_0 + 3 d_1 + 9 d_2 + 27 d_3 (x fastest). A point is removed at level k when its level-k digit vector is not kept; the shape is the cube minus everything removed at some level, exactly as in section 2. The m rule is the mask "fewer than m digits are 1". `Rule(n, m, max_level, mask)` carries the mask; a mask equal to an m rule becomes that rule (`mask = None`), so the m rules keep their own estimator, golden pictures and speed. At least one piece must be kept and one removed.
+
+Presets (`core/mask.py`): Vicsek cross (the centre and its face neighbours: 5, 7, 9 kept in 2D, 3D, 4D), Vicsek saltire (the centre and the corners: 5, 9, 17), Corners removed (2D: equal to the Vicsek cross, so not listed again; 19 and 65), Mosely snowflake (corners and centre removed: 4, 18, 64).
+
+### 26.2 The estimator
+
+The level table does not change: each row still gives the middle third of the camera's period on each axis, so a point's coordinate x within its level-k period (cell j at [(j - 1) w, j w)) and its digit follow from the row exactly as `wallDist` reads them (exact near the camera, `mod` for far points). The removed set R_k is periodic with period 3 cells on every axis.
+
+- For a point in a removed cell, any axis-aligned box of removed cells (in the periodic tiling) that contains the cell gives a lower bound of the depth inside R_k: the distance to the box's boundary, `min_i min(x_i - lo_i, hi_i - x_i)`. A box that spans a whole period on an axis is removed for every repeat of the period there, so it is infinite on that axis.
+- `mask.py` picks, once per mask, up to two maximal boxes per removed cell (spans of 1 or 2 cells, or infinite, on each axis; the thickest first, then the biggest), and the term is the larger of their depths. Kept cells give no term (-BIG). The estimate is the same maximum over rows as before, so it stays a lower bound of the distance to the shape: the marcher and the motion rule stay safe.
+- Unlike the m rules the estimate can jump at cell walls (a neighbour cell can have other boxes), so it is not 1-Lipschitz. Nothing needs that: sphere tracing and the half-free-distance rule only need the lower bound at each point. On the presets the estimate averages 0.46 (4D Vicsek cross) to 0.97 (2D saltire) of the true distance, and the marcher takes the same number of steps for the Menger sponge whether it runs as m = 2 or as a mask.
+- **Shader.** `uMaskOn` switches `de`, `deInfo` and `removalRow` to `maskTerm`. The boxes are packed into `uniform ivec2 uMaskBox[81]` (`Mask.box_codes`: bit 0 set, then per axis 3 bits for the lower face and 3 for the upper face, 0 and 7 meaning infinite). Digits come from two `step` calls instead of a division and `floor`; together with the packed boxes that halved the cost. On llvmpipe the Menger sponge as a mask costs about 1.5 times the m-rule shader.
+- **Level table.** The coarse candidate levels (section 13.3) use the digits: a level is a candidate when the camera's cell there is removed, or a neighbour cell across a wall it may be close to (every later digit 0, or every later digit 2, on that axis). The camera's depth inside R_k and a lower bound of its distance to R_k (its 3^n neighbourhood, at least w beyond) replace the m-rule formulas in `de_cam`, the view-distance filter and the 2D cover rule.
+- `sdf.py` has the numpy twins (`_mask_term`, `de_table`, `removal_row`), the scalar twin for the camera, and exact Fraction versions of `removal_level` and `de_exact`.
+
+### 26.3 Where it shows
+
+- **Explore tab.** A shape list (the m rules, the presets, "Custom shape" for anything else), the m slider for the m rules, and the grid: 2D one 3 x 3 grid; 3D three grids for z = 0, 1, 2; 4D a 3 x 3 arrangement of grids, z across and w down. In every grid x goes right and y up. A click toggles the piece (`panel.toggle_piece`); removing the last kept piece or keeping the last removed one is refused with a message.
+- **HUD and status.** GRID kept/3^n instead of RULE m; the status line names the shape and the count.
+- **Settings.** `shapes` holds m, max level and the kept pieces (a string of 0 and 1) per mode.
+- **Command line.** `render --shape vicsek-cross` (preset names with dashes) or `--keep` with 3^n digits.
+- The inset map and the 4D presets do not change. The 2D detail cut stays 1/3 pixel for masks (the 2 pixel cut of Cantor dust is for m = 1 only).
+
+### 26.4 Tests
+
+- `test_sdf.py`: sign, lower bound and usefulness of the estimate against brute-force distance for nine preset cases in 2D, 3D and 4D; table, exact fractions, removal levels and the scalar twin agree.
+- `test_shader.py`: three new marcher scenes (3D Vicsek cross overview, 3D snowflake after a dive, 4D Corners removed on an oblique slice after a dive) against numpy. `test_carpet.py`: three 2D mask cases against numpy and exact membership.
+- `test_camera.py`: every control (wheel, drag, fly, pan, orbit, slide, sigma) on five mask shapes, 500 steps each, with the eye checked against the exact digit rule.
+- `test_mask.py`: preset counts and names, masks that equal m rules, bad masks, boxes hold only removed cells and match their packed codes, saving, the shape list, the command line options, the editor's toggle.
+- Scripted session: Vicsek cross and snowflake in 3D, a piece toggled and back in 3D and 2D, saltire in 2D, Corners removed in 4D and back to m = 2.
 

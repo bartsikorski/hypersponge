@@ -77,7 +77,7 @@ class Camera2D:
     @property
     def cut(self) -> float:
         """Detail cut in pixels: rows narrower than cut * pixel are not drawn."""
-        return DUST_CUT if self.rule.m == 1 else CUT
+        return DUST_CUT if self.rule.m == 1 and self.rule.mask is None else CUT
 
     @property
     def depth(self) -> int:
@@ -105,7 +105,7 @@ class Camera2D:
     def build_table(self) -> None:
         """The level table for the current unit, without choosing the unit again."""
         diag = float(np.hypot(self.W, self.H)) * self.pixel
-        self.table = level_table(self.pos, 2, self.rule.m, self.rule.max_level, far=0.55 * diag,
+        self.table = level_table(self.pos, 2, self.rule.cut, self.rule.max_level, far=0.55 * diag,
                                  fine_min=min(self.cut, CUT) * self.pixel, cover=True)
 
     def key(self):
@@ -290,17 +290,17 @@ class CameraND:
         """Unit choice and level table after any change of position (design 15.2).  If the eye
         is inside solid, go back to the last good state."""
         try:
-            self.de = normalize(self.pos, self.n, self.rule.m, self.rule.max_level)
+            self.de = normalize(self.pos, self.n, self.rule.cut, self.rule.max_level)
         except ValueError:
             if self._good is None:
                 raise
             pos, F, log_sigma = self._good
             self.pos, self.F, self.log_sigma = pos.copy(), F.copy(), log_sigma
-            self.de = normalize(self.pos, self.n, self.rule.m, self.rule.max_level)
+            self.de = normalize(self.pos, self.n, self.rule.cut, self.rule.max_level)
         s = min(max(self.sigma, self.de), 3.0 ** 8 * self.de)
         self.log_sigma = math.log(s, 3.0) - self.pos.E
         self.far = self.view_range * s
-        self.table = level_table(self.pos, self.n, self.rule.m, self.rule.max_level, far=self.far,
+        self.table = level_table(self.pos, self.n, self.rule.cut, self.rule.max_level, far=self.far,
                                  fine_min=0.3 * self.de * self.pix)
         self.rows = table_rows(self.table)
         self._good = (self.pos.copy(), self.F.copy(), self.log_sigma)

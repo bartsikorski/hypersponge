@@ -27,6 +27,9 @@ from hypersponge.cli import main
     ["gui", "--mode", "5d"],
     ["--size", "12"],                                          # options first mean gui
     ["frobnicate"],
+    ["render", "-o", "x.png", "--shape", "nope"],
+    ["render", "-o", "x.png", "--keep", "0101"],
+    ["render", "-o", "x.png", "--mode", "2d", "--keep", "111111111"],   # nothing removed
 ])
 def test_bad_arguments_exit_2(argv, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -102,3 +105,13 @@ def test_render_4d_presets(ctx, tmp_path, capsys):
     assert main(["render", "-o", str(out), "--mode", "4d", "--preset", "generic", "--style", "wdepth",
                  "--dive", "120", "--size", "120x90", "--samples", "1"]) == 0
     assert "immersed" in capsys.readouterr().out
+
+
+@pytest.mark.gpu
+def test_render_shapes(ctx, tmp_path):
+    """Masks of kept pieces from the command line (design 26)."""
+    for argv in (["--mode", "3d", "--shape", "vicsek-cross"], ["--mode", "2d", "--keep", "101010101"],
+                 ["--mode", "4d", "--shape", "corners-removed", "--dive", "20"]):
+        out = tmp_path / "shape.png"
+        assert main(["render", "-o", str(out), "--size", "160x90", "--samples", "1"] + argv) == 0
+        assert np.asarray(Image.open(out)).std() > 5

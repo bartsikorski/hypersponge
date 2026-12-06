@@ -9,7 +9,7 @@ from imgui_bundle import icons_fontawesome_6 as fa
 from imgui_bundle import imgui
 
 from ..core.frame import PRESETS
-from ..core.rule import MAX_LEVEL_LIMIT, Rule
+from ..core.rule import MAX_LEVEL_LIMIT, shape_choices
 from ..render.styles import PALETTES, STYLE_NAMES, styles_for
 from ..settings import ACCENTS, settings_path
 from . import theme
@@ -53,6 +53,65 @@ def _slider_int(label, value, lo, hi):
     return imgui.slider_int(f"##{label}", value, lo, hi)
 
 
+def toggle_piece(app, i: int) -> bool:
+    """Keep or remove piece i of the current shape.  Returns False (with a message) when that
+    would leave no piece, or every piece."""
+    kept = list(app.rule.kept_pieces())
+    kept[i] = 1 - kept[i]
+    if not any(kept):
+        app.notify("keep at least one piece")
+        return False
+    if all(kept):
+        app.notify("remove at least one piece")
+        return False
+    app.set_rule(mask=tuple(kept))
+    return True
+
+
+def piece_grid(rule) -> int | None:
+    """The 3^n pieces of a cell as clickable squares (design 26.4): 2D one 3 x 3 grid, 3D the
+    three layers along z side by side, 4D the nine (z, w) layers, z across and w down.  In each
+    grid x goes right and y up.  Returns the index of a clicked piece."""
+    S = theme.S
+    n = rule.n
+    kept = rule.kept_pieces()
+    cols = 1 if n == 2 else 3                   # grids across (z)
+    rows = 3 if n == 4 else 1                   # grids down (w)
+    avail = imgui.get_content_region_avail().x
+    gap = 10 * S
+    cell = min(30 * S, (avail - gap * (cols - 1)) / (3 * cols))
+    p0 = imgui.get_cursor_screen_pos()
+    dl = imgui.get_window_draw_list()
+    A = theme.acc32()
+    clicked = None
+    for gw in range(rows):
+        for gz in range(cols):
+            ox = p0.x + gz * (3 * cell + gap)
+            oy = p0.y + gw * (3 * cell + gap)
+            for y in range(3):
+                for x in range(3):
+                    d = (x, y) + ((gz,) if n >= 3 else ()) + ((gw,) if n == 4 else ())
+                    i = sum(v * 3 ** a for a, v in enumerate(d))
+                    a = V2(ox + x * cell, oy + (2 - y) * cell)
+                    b = V2(a.x + cell - 2 * S, a.y + cell - 2 * S)
+                    imgui.set_cursor_screen_pos(a)
+                    if imgui.invisible_button(f"##piece{i}", V2(cell - 2 * S, cell - 2 * S)):
+                        clicked = i
+                    hov = imgui.is_item_hovered()
+                    if kept[i]:
+                        dl.add_rect_filled(a, b, A if not hov else theme.acc32(0.75), 3 * S)
+                    else:
+                        dl.add_rect(a, b, theme.white(0.45 if hov else 0.22), 3 * S, 1.0)
+            if n >= 3 and gw == rows - 1:          # layer captions under the last row of grids
+                dl.add_text(V2(ox, oy + 3 * cell), theme.white(0.45), f"z = {gz}")
+    h = rows * 3 * cell + (rows - 1) * gap + (16 * S if n >= 3 else 2 * S)
+    imgui.set_cursor_screen_pos(V2(p0.x, p0.y + h))
+    imgui.dummy(V2(avail, 2 * S))
+    if n == 4:
+        theme.note("Rows of grids: w = 0, 1, 2 from the top. In each grid x goes right, y up.")
+    return clicked
+
+
 # ---- tabs ----------------------------------------------------------------------------------------
 def tab_explore(app) -> None:
     from .app import MODE_LABELS
@@ -62,10 +121,28 @@ def tab_explore(app) -> None:
         app.set_mode(MODE_ORDER[hit])
     rule = app.rule
     section("Shape")
-    changed, m = _slider_int("Rule m", rule.m, 1, rule.n)
-    if changed:
-        app.set_rule(m=m)
-    theme.note(Rule(rule.n, app.rule.m).label())
+    choices = shape_choices(rule.n)
+    cur = next((i for i, (_, k, m) in enumerate(choices) if k == rule.mask and (k is not None or m == rule.m)),
+               len(choices))
+    labels = [c[0] for c in choices] + (["Custom shape"] if cur == len(choices) else [])
+    theme.full_width()
+    changed, idx = imgui.combo("##shape", cur, labels)
+    if changed and idx < len(choices):
+        _, k, m = choices[idx]
+        if k is None:
+            app.set_rule(m=m)
+        else:
+            app.set_rule(mask=k)
+    rule = app.rule
+    if rule.mask is None:
+        changed, m = _slider_int("Rule m", rule.m, 1, rule.n)
+        if changed:
+            app.set_rule(m=m)
+    theme.label("Kept pieces (click to change)")
+    toggled = piece_grid(rule)
+    if toggled is not None:
+        toggle_piece(app, toggled)
+    theme.note(app.rule.label())
     unlimited = rule.max_level is None
     ch, unlimited_new = imgui.checkbox("Unlimited levels", unlimited)
     if ch:
@@ -274,7 +351,8 @@ def status_parts(app) -> list:
     cam = app.camera
     tb = cam.table
     r = app.rule
-    rule = f"{r.name()} (m = {r.m}" + (f", max level {r.max_level})" if r.max_level else ")")
+    what = f"m = {r.m}" if r.mask is None else f"{r.kept_cells()} of {3 ** r.n} kept"
+    rule = f"{r.name()} ({what}" + (f", max level {r.max_level})" if r.max_level else ")")
     parts = [(MODE_LABELS[app.mode], None), (rule, None), (f"depth {depth_text(cam.depth)}", None)]
     if cam.mode != "2d":
         parts.append(("overview" if cam.overview() else "immersed", None))

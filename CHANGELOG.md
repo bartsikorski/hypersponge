@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+Shapes of your own: a grid editor for the kept pieces.
+
+- **Grid editor** in the Explore tab: the 3^n pieces of a cell as squares (2D one 3 x 3 grid, 3D
+  three layers, 4D nine layers). Click a piece to keep or remove it; the shape changes at every
+  level and the zoom still has no limit. A shape list holds the m rules and new presets: **Vicsek
+  cross**, **Vicsek saltire**, **Corners removed** and **Mosely snowflake** (in 2D: corners and
+  centre removed). A grid that equals an m rule becomes that rule again.
+- The shape of each mode is saved with the other settings.
+- `render --shape vicsek-cross` (or `--keep 010111010`, one digit per piece) renders them from the
+  command line.
+- The HUD shows GRID 7/27 instead of the rule's m for these shapes.
+- Tests: the new estimator against brute force in 2D, 3D and 4D and against exact fractions, the
+  shader against numpy for three new scenes in 3D and 4D and three in 2D, a camera fuzz on five
+  shapes with the eye checked against the exact rule, saving, the editor's toggle, and 8 new steps
+  in the scripted session (88 in all).
+
 ## 0.5.0 (unreleased)
 
 Orbit about a point, and a Windows program that needs no Python.

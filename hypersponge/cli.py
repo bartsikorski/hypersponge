@@ -40,6 +40,24 @@ def _check_mode(mode: str):
         raise UsageError(f"mode {mode} is not built yet (this version has: {', '.join(AVAILABLE_MODES)})")
 
 
+def shape_mask(n: int, shape: str | None, keep: str | None):
+    """--shape (a preset name, dashes for spaces) or --keep (3^n digits 0/1, index sum d_i 3^i)."""
+    from .core import mask as masks
+    if shape and keep:
+        raise UsageError("give --shape or --keep, not both")
+    if shape:
+        names = {k.lower().replace(" ", "-"): k for k in masks.SHAPES}
+        if shape.lower() not in names:
+            raise UsageError(f"--shape must be one of {', '.join(sorted(names))}")
+        return masks.preset(names[shape.lower()], n)
+    if keep:
+        k = keep.replace(" ", "").replace(",", "")
+        if len(k) != 3 ** n or set(k) - {"0", "1"}:
+            raise UsageError(f"--keep needs {3 ** n} digits 0 or 1 in {n}D")
+        return tuple(int(c) for c in k)
+    return None
+
+
 def make_camera(args, size):
     """The camera a render command describes."""
     from .core.camera import FOV, Camera2D, CameraND
@@ -48,7 +66,7 @@ def make_camera(args, size):
     n = int(args.mode[0])
     m = args.m if args.m is not None else 2
     try:
-        rule = Rule(n, m, args.max_level)
+        rule = Rule(n, m, args.max_level, shape_mask(n, args.shape, args.keep))
     except ValueError as e:
         raise UsageError(str(e))
     cursor = _pair(args.cursor, "--cursor") if args.cursor else (0.0, 0.0)
@@ -293,6 +311,10 @@ def build_parser():
     r.add_argument("--mode", choices=MODES, default="3d")
     r.add_argument("--m", type=int, default=None, help="rule m, 1 to n (default 2)")
     r.add_argument("--max-level", type=int, default=None)
+    r.add_argument("--shape", default=None,
+                   help="kept pieces from a preset: vicsek-cross, vicsek-saltire, corners-removed, mosely-snowflake")
+    r.add_argument("--keep", default=None,
+                   help="kept pieces as 3^n digits 0/1 (index d_0 + 3 d_1 + 9 d_2 + 27 d_3)")
     r.add_argument("--style", default="sponge")
     r.add_argument("--palette", default="pastel")
     r.add_argument("--light", action="store_true", help="light background")

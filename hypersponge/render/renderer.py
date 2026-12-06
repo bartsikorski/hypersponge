@@ -19,6 +19,7 @@ import moderngl
 import numpy as np
 
 from ..core.levels import MAXLEV
+from ..core.mask import Mask
 from .styles import PALETTES, STYLES, StyleSettings
 
 SHADERS = Path(__file__).resolve().parent / "shaders"
@@ -101,7 +102,12 @@ class Program:
         p["uBoxLo"].value = tuple(float(v) for v in blo)
         p["uBoxHi"].value = tuple(float(v) for v in bhi)
         p["uOff"].value = tuple(float(v) for v in tb.off)
-        p["uM"].value = int(tb.m)
+        mask = tb.m if isinstance(tb.m, Mask) else None
+        p["uM"].value = 2 if mask is not None else int(tb.m)
+        if "uMaskOn" in p:
+            p["uMaskOn"].value = 0 if mask is None else 1
+            if mask is not None and "uMaskBox" in p:
+                p["uMaskBox"].write(mask.box_codes().tobytes())
 
     def draw(self):
         self.vao.render(moderngl.TRIANGLES, vertices=3)
