@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+Orbit about a point, and a Windows program that needs no Python.
+
+- **Orbit about the point under the cursor**: once inside the sponge, Ctrl + left-drag or
+  middle-drag circles the point you grab, which stays under the cursor while the view turns
+  around it (a small ring marks it). Every bit of the arc obeys the motion rule, so a wall in the
+  way slows the turn to a stop instead of letting the camera through. In overview it is the
+  ordinary turn about the centre.
+- **Hypersponge.exe**: `Build Hypersponge.exe.bat` makes a stand-alone folder with
+  `Hypersponge.exe` (windowed) and `hypersponge-cli.exe` (render, info, bench). Pushing a tag
+  `v*` builds it on GitHub and attaches a zip to the release.
+- **CPU mode** (`--software`, as in mandelscope): Mesa's llvmpipe instead of a graphics card,
+  for virtual machines and remote desktops. `get-mesa` downloads Mesa on Windows.
+- The Desktop and Start-menu icons start a windowed launcher: errors go to
+  `%LOCALAPPDATA%\hypersponge\hypersponge.log` and a message box, and F12 pictures go to
+  Pictures.
+- CI: a Windows job runs every test and the scripted session on llvmpipe, builds the program
+  and checks that it starts.
+- Tests: the orbit keeps its pivot in place to 1e-9 and never enters solid (fuzz), CPU-mode
+  switches, and an orbit step in the scripted session (80 steps).
+
 ## 0.4.0 (unreleased)
 
 A new interface in the style of mandelscope's Cinematic HUD, and game controllers.

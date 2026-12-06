@@ -198,3 +198,61 @@ def test_update_sigma_settles():
         cam.wheel(1)
     moving = [cam.update_sigma(1 / 60) for _ in range(600)]
     assert not moving[-1]
+
+
+# ---- orbit about the point under the cursor (design 25.1) ------------------------------------------
+def _immersed(n=3, notches=12, cursor=(40.0, 25.0)):
+    rule = Rule(n, 2, max_level=None) if n == 3 else Rule(4, 2)
+    cam = CameraND(rule, 640, 400)
+    for _ in range(notches):
+        cam.wheel(1, cam.cursor_dir(cursor))
+        cam.update_sigma()
+    assert not cam.overview()
+    return cam
+
+
+def _pivot_world(cam, pivot):
+    v, E0 = pivot
+    return cam.eye_world() + cam.F @ v * 3.0 ** -E0
+
+
+def test_orbit_pivot_none_in_overview():
+    cam = CameraND(Rule(3, 2), 640, 400)
+    assert cam.orbit_pivot((0.0, 0.0)) is None
+
+
+@pytest.mark.parametrize("n", [3, 4])
+def test_orbit_keeps_the_pivot_in_place(n):
+    cam = _immersed(n)
+    pivot = cam.orbit_pivot((0.0, 0.0))
+    assert pivot is not None
+    p0 = _pivot_world(cam, pivot)
+    eye0, ana0 = cam.eye_world(), cam.ana()
+    done = cam.orbit(3.0, 2.0, pivot)
+    assert done > 0.0
+    assert np.linalg.norm(cam.eye_world() - eye0) > 0.0
+    scale = np.linalg.norm(pivot[0]) * 3.0 ** -pivot[1]
+    assert np.linalg.norm(_pivot_world(cam, pivot) - p0) < 1e-9 * scale
+    assert np.allclose(cam.F.T @ cam.F, np.eye(4), atol=1e-12)
+    if n == 4:
+        assert np.allclose(cam.ana(), ana0, atol=1e-12)        # orbits stay inside the slice
+
+
+def test_orbit_without_pivot_is_look_around():
+    a, b = _immersed(), _immersed()
+    a.orbit(5.0, -3.0, None)
+    b.drag_rotate(5.0, -3.0)
+    assert np.allclose(a.F, b.F) and np.allclose(a.eye_world(), b.eye_world())
+
+
+def test_orbit_fuzz_never_enters_solid():
+    rnd = random.Random(7)
+    for trial in range(6):
+        cam = _immersed(notches=8 + 4 * trial, cursor=(rnd.uniform(-60, 60), rnd.uniform(-40, 40)))
+        for _ in range(25):
+            pivot = cam.orbit_pivot((rnd.uniform(-200, 200), rnd.uniform(-150, 150)))
+            for _ in range(4):
+                cam.orbit(rnd.uniform(-80, 80), rnd.uniform(-80, 80), pivot)
+                assert cam.de > 0.0
+                assert np.linalg.norm(cam.eye_world() - cam.c) <= LEASH + 1e-9
+            cam.update_sigma()

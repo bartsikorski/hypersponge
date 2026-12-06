@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -253,6 +254,33 @@ def cmd_gui(args) -> int:
     return run_app(mode=args.mode, size=_size(args.size), selftest=args.selftest)
 
 
+def cmd_get_mesa(args) -> int:
+    """Install Mesa's software OpenGL (llvmpipe) for CPU mode on Windows."""
+    from . import software
+    if sys.platform != "win32" and not args.dest:
+        print("Mesa comes with the system here: start with --software to use llvmpipe.")
+        return 0
+    dest = Path(args.dest) if args.dest else software.user_mesa_dir()
+    if args.archive:
+        software.install_from_archive(Path(args.archive), dest)
+        print(f"installed into {dest}")
+    else:
+        software.download_mesa(dest)
+    print("Start in CPU mode with:  run.bat --software")
+    return 0
+
+
+def _start_software() -> int:
+    """--software / --cpu / HYPERSPONGE_SOFTWARE=1: switch to llvmpipe before any OpenGL loads."""
+    from . import software
+    try:
+        print(f"[hypersponge] {software.enable()}", flush=True)
+        return 0
+    except software.MesaMissing as e:
+        print(f"hypersponge: {e}\nInstall it with:  run.bat get-mesa", file=sys.stderr)
+        return 2
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="hypersponge", description=__doc__)
     sub = p.add_subparsers(dest="cmd")
@@ -283,20 +311,30 @@ def build_parser():
     b = sub.add_parser("bench", help="frame times for 10 fixed scenes (1080p and 4K unless --size)")
     b.add_argument("--size", default=None)
     b.add_argument("--frames", type=int, default=10, help="timed frames per scene")
+    gm = sub.add_parser("get-mesa", help="Windows: install Mesa's software OpenGL for CPU mode (--software)")
+    gm.add_argument("--dest", default=None, help="folder for the DLLs (default: %%LOCALAPPDATA%%\\hypersponge\\mesa)")
+    gm.add_argument("--archive", default=None, help="install from a downloaded mesa-llvmpipe archive")
+    p.epilog = "--software (or --cpu) before any command runs it on Mesa's llvmpipe, without a graphics card."
     return p
 
 
 def main(argv=None) -> int:
+    from . import software
     parser = build_parser()
-    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = software.take_flags(list(sys.argv[1:] if argv is None else argv))
     if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help")):
         argv = ["gui"] + argv
     try:
         args = parser.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
+    if software.requested() and args.cmd != "get-mesa":
+        rc = _start_software()
+        if rc:
+            return rc
     try:
-        return {"gui": cmd_gui, "render": cmd_render, "info": cmd_info, "bench": cmd_bench}[args.cmd](args)
+        return {"gui": cmd_gui, "render": cmd_render, "info": cmd_info, "bench": cmd_bench,
+                "get-mesa": cmd_get_mesa}[args.cmd](args)
     except UsageError as e:
         print(f"hypersponge: {e}", file=sys.stderr)
         return 2

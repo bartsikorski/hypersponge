@@ -1314,3 +1314,29 @@ Sticks have a radial dead zone (0.15 by default) and a squared response, trigger
 - `tests/test_pad.py`: the dead zone and response, triggers and pads without triggers, invert look and zoom, pressed-this-frame, the motion each mode takes, the L1 layer in 4D only, sticks moving each mode, every button, the connect message and the off switch, and a fuzz of 3,000 random readings in 3D and 4D (buttons included) that checks the camera never enters solid, stays on its leash and keeps an orthonormal frame.
 - The scripted session drives fake readings: fly in 3D with the left and right sticks, Triangle to 4D, L1 with both sticks, Cross for auto slide, Triangle back to 3D, and a screenshot of the Controller tab. 79 steps in all.
 - A real controller cannot be tested in CI; Bart checks one on his PC.
+
+## 25. Orbit, Windows program and CPU mode (6 December 2026)
+
+Three of the stage 4 items, all approved by Bart on 5 December.
+
+### 25.1 Orbit about the point under the cursor
+
+- **Input.** Ctrl + left-drag or middle-drag. When the button goes down while immersed, the ray under the cursor is marched (`free`) and its hit point becomes the pivot, stored as an offset from the eye in camera coordinates, `v = t d`, in local units of the depth at that moment. In overview, or when the ray misses, there is no pivot and the drag is the ordinary left-drag (turn about the centre in overview, look around inside).
+- **Motion.** A drag of (dx, dy) turns by `DRAG_K` per pixel in the (right, forward) and (up, forward) planes, the scene following the mouse as in the overview turn. The eye moves with the frame so that the pivot keeps its camera coordinates: with y = eye - pivot = -v, the eye moves by `(F G - F) y`. The pivot therefore stays under the cursor exactly (tests: within 1e-9 of the pivot distance).
+- **Safety.** The arc is cut into pieces of at most 2 degrees. Each piece is a straight chord, and the motion rule applies to it: when half the free distance along the chord is shorter than the chord, the piece shrinks to fit (eye and frame together), and the rest of the drag is dropped for this frame. Next to a wall the turn slows to a stop instead of passing through. The leash applies as for every move. In 4D the orbit planes lie in the slice, so ana does not change.
+- **Look.** A ring in the accent colour marks the pivot while the drag lasts.
+- **Not on the controller yet.** The right stick keeps its turn; an orbit layer (for example R1 + right stick about the point at the centre) can follow if Bart wants it.
+
+### 25.2 Windows program
+
+- `packaging/hypersponge.spec`, as in mandelscope: one PyInstaller folder with two programs sharing the files, `Hypersponge.exe` (no console, `hypersponge.launcher`) and `hypersponge-cli.exe` (console, `hypersponge.cli`). Shaders and assets go in as data; the Dear ImGui demos are left out. About 140 MB.
+- `Build Hypersponge.exe.bat` builds it into `dist\Hypersponge` with `uv run --with pyinstaller`.
+- `hypersponge/launcher.py` is the windowed entry for the exe and the icons (`pythonw -m hypersponge.launcher`): output goes to `%LOCALAPPDATA%\hypersponge\hypersponge.log`, a fatal error shows a message box, and F12 pictures go to Pictures (`HYPERSPONGE_SHOTS`).
+- `.github/workflows/release.yml`: a tag `v*` builds the folder on windows-latest, adds Mesa in `software\` with its licences, checks that the program starts, and attaches `Hypersponge-<tag>-windows-x64.zip` to the release.
+
+### 25.3 CPU mode and Windows CI
+
+- `hypersponge/software.py` is mandelscope's CPU mode without the automatic fallback (hypersponge needs only OpenGL 3.3, which nearly every driver has). `--software` or `--cpu` before any command, or `HYPERSPONGE_SOFTWARE=1`, selects llvmpipe: on Linux with environment variables, on Windows by loading Mesa's `opengl32.dll` by full path before GLFW, Dear ImGui and moderngl load OpenGL. Mesa is looked for in `HYPERSPONGE_MESA_DIR`, next to the exe in `software\`, in the source folder's `software\` and in `%LOCALAPPDATA%\hypersponge\mesa`; `get-mesa` downloads the latest build from github.com/mmozeiko/build-mesa.
+- The `windows` CI job: install, `get-mesa`, `--software info`, all tests in CPU mode, the scripted session, then the PyInstaller build and a start of the built `hypersponge-cli.exe --software info`.
+- Tests: `test_software.py` (flags, archive choice, renderer names); the conftest switches to llvmpipe when `HYPERSPONGE_SOFTWARE=1`.
+

@@ -199,6 +199,13 @@ def overlay(app, W, H) -> None:
         dl.add_line(V2(cx + g, cy), V2(cx + g + L, cy), col, 1.0)
         dl.add_line(V2(cx, cy - g - L), V2(cx, cy - g), col, 1.0)
         dl.add_line(V2(cx, cy + g), V2(cx, cy + g + L), col, 1.0)
+    # orbit about a point (Ctrl + drag or middle-drag, immersed): a small ring marks the pivot
+    d = app.drag
+    if d is not None and d.get("pivot") is not None and d.get("at") is not None:
+        sx, sy = app.fb_scale
+        px, py = d["at"][0] / sx, d["at"][1] / sy
+        dl.add_circle(V2(px, py), 9 * S, A, 24, 1.5)
+        dl.add_circle_filled(V2(px, py), 2 * S, A, 12)
     # picture progress along the bottom edge
     dl.add_rect_filled(V2(0, H - 2 * S), V2(W, H), white(0.12))
     dl.add_rect_filled(V2(0, H - 2 * S), V2(W * max(0.0, min(1.0, prog)), H), A if busy else theme.acc32(0.45))
@@ -292,7 +299,7 @@ def toasts(app, W) -> None:
 WELCOME = [
     (fa.ICON_FA_COMPUTER_MOUSE, "Drag", "turn the sponge (2D: move the carpet)"),
     (fa.ICON_FA_MAGNIFYING_GLASS_PLUS, "Wheel", "fly towards the point under the cursor, without limit"),
-    (fa.ICON_FA_HAND, "Right-drag", "slide sideways"),
+    (fa.ICON_FA_HAND, "Right-drag", "slide sideways; Ctrl + drag circles the point you grab"),
     (fa.ICON_FA_KEYBOARD, "W A S D  R F", "fly; Q E roll; Shift is faster"),
     (fa.ICON_FA_CUBES, "4D", "Shift + drag turns the slice, Shift + wheel slides it"),
     (fa.ICON_FA_HOUSE, "Home", "back to the overview"),
