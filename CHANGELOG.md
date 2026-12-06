@@ -21,6 +21,8 @@ The simplex family: the Sierpinski triangle, tetrahedron and pentatope, in corne
   depth, holes that touch face to face are joined, and a hit where several holes meet is checked
   against the nearby cells, so no thin sheets, lines or dots appear in empty space. The sponges'
   pictures do not change.
+- On slow machines (CPU mode) the long-frame guard goes back to fewer bands as soon as one band
+  takes under 25 ms, so after a slow view the next still pictures finish in far fewer frames.
 - Tests: the base-2 estimator against brute force and exact fractions in 2D, 3D and 4D, the
   shader against numpy for four new scenes, five triangle cases in 2D, a camera fuzz on the new
   shapes, the false-hit check, and 8 new steps in the scripted session.

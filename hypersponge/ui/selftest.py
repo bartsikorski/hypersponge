@@ -317,8 +317,14 @@ class SelfTest:
             """The wheel, each frame under a cursor whose ray hits, down to min_depth (base 2 levels)."""
             def f():
                 frames = 0
+                cur = None
                 while a.camera.depth < min_depth and frames < 400:
-                    st.snap.mouse = st.to_mouse(st.hit_cursor())
+                    cam = a.camera
+                    if cur is not None:                  # keep the cursor while its ray still hits
+                        d = cam.F[:, :3] @ cam.cursor_dir(cur)
+                        cur = cur if cam.free(d / np.linalg.norm(d))[1] else None
+                    cur = cur or st.hit_cursor()
+                    st.snap.mouse = st.to_mouse(cur)
                     st.snap.wheel = 2.0
                     frames += 1
                     yield

@@ -248,7 +248,7 @@ class CameraND:
 
     @property
     def simplex(self) -> bool:
-        """The corner simplices (base 2, m = 2, design 27.8) have their own centre, start view and
+        """The corner simplices (base 2, m = 2, design 27.9) have their own centre, start view and
         4D slices; the halving rules (m > 2) fill most of the cube and keep the cube's."""
         return self.rule.base == 2 and self.rule.m == 2
 

@@ -25,6 +25,7 @@ def test_band_mode_gives_the_same_picture(ctx, monkeypatch, mode):
     monkeypatch.setattr(rmod, "LONG_MOVING_MS", -1.0)       # every frame counts as long ...
     monkeypatch.setattr(rmod, "LONG_STILL_MS", -1.0)
     monkeypatch.setattr(rmod, "PASS_FAST_MS", -1.0)         # ... and the bands never merge again
+    monkeypatch.setattr(rmod, "BAND_FAST_MS", -1.0)
     monkeypatch.setattr(rmod, "BAND_SLOW_MS", 1e9)
     r = Renderer(ctx, max_samples=4, dynamic=True)
     r.scale = rmod.SCALE_MIN
@@ -41,6 +42,7 @@ def test_band_mode_gives_the_same_picture(ctx, monkeypatch, mode):
 
 def test_moving_frames_roll_through_the_bands(ctx, monkeypatch):
     monkeypatch.setattr(rmod, "PASS_FAST_MS", -1.0)
+    monkeypatch.setattr(rmod, "BAND_FAST_MS", -1.0)
     monkeypatch.setattr(rmod, "BAND_SLOW_MS", 1e9)
     cam = Camera2D(Rule(2, 2), 160, 120)
     r = Renderer(ctx, dynamic=True)
@@ -63,6 +65,12 @@ def test_bands_double_when_slow_and_halve_when_fast(ctx):
     for _ in range(5):
         r._adapt_bands(1.0, 8.0)
     assert r.bands == 1
+    # after a slow view, a cheaper one whose pass is still slow merges tiny bands until each takes
+    # 25 to 100 ms: 64 bands of 3 ms (a 200 ms pass) become 8 bands of 25 ms, and stay
+    r.bands = 64
+    for _ in range(10):
+        r._adapt_bands(200.0 / r.bands, 200.0)
+    assert r.bands == 8
 
 
 def test_dynamic_resolution_lowers_and_restores_the_scale(ctx):

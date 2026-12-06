@@ -1418,9 +1418,20 @@ A hole of level k can touch a hole of a coarser level face to face along a dyadi
 
 ### 27.7 False hits where three holes meet
 
-Where three or more removed regions of different levels meet at a line or a point, the estimate can still fall towards 0 off the shape (about 0.0003 to 0.004 of the true distance close to such corners). The marcher stopped there and drew thin lines and dots in empty space. A hit is now checked: `falseHit` takes the finest row in use at the pixel's detail (width w >= lodcut) and the cells of that row within r = min(0.5 foot, 0.5 w) of the point (its own cell and, per axis, the neighbour across a wall closer than r: at most 2^n cells). Each cell of the finest row is wholly kept or wholly removed by every row in use, so `removalRow` at its centre decides it. When every one is removed nothing of the shape is within r in the max norm, the hit is false and the ray steps on by r. Only base 2 does this, so the base-3 pictures stay bit for bit; the check runs once per hit, not per step. The numpy marcher (`false_hit`) and the camera's scalar ray (`_false_hit_scalar`, for the motion rule and the orbit point) do the same.
+Where three or more removed regions of different levels meet at a line or a point, the estimate can still fall towards 0 off the shape (about 0.0003 to 0.004 of the true distance close to such corners). The marcher stopped there and drew thin lines and dots in empty space. A hit is now checked: `falseHit` takes the finest row in use at the pixel's detail (width w >= lodcut) and the cells of that row within r = min(0.5 foot, 0.5 w) of the point (its own cell and, per axis, the neighbour across a wall closer than r: at most 2^n cells). Each cell of the finest row is wholly kept or wholly removed by every row in use, so `removalRow` at its centre decides it. When every one is removed nothing of the shape is within r in the max norm, the hit is false, and the ray goes on to just past where it leaves the box of the checked cells (at least r; all of that box is empty). Only base 2 does this, so the base-3 pictures stay bit for bit; the check runs once per hit, not per step. A version that checked only the cell holding the point and dropped near misses was slower (more rays went on past thin parts) and drew those parts thinner, so the half-footprint reach stays. The numpy marcher (`false_hit`) and the camera's scalar ray (`_false_hit_scalar`, for the motion rule and the orbit point) do the same.
 
-### 27.8 Start views and slices
+### 27.8 Speed
+
+Deep inside the tetrahedron a still sample costs far more than inside the sponge: on llvmpipe at 480 x 270, 0.6 s against 0.04 s at depth 2^-41 against 3^-26. Rays cross a sparse shape (36 steps per pixel against 11), the table has more rows (22 against 12) and each row does the merge. Without the merge the estimate is poorer and the picture costs 60% more; without the hit check it is about a third cheaper but wrong. On a real GPU this is a few milliseconds.
+
+Two things kept the scripted session in budget on the Windows CPU runner, which went over its 40,000-frame cap when the simplex steps were added:
+
+- **Bands merge again** when one band takes under 25 ms (`BAND_FAST_MS`), not only when a whole pass takes under 40 ms. After a slow view the long-frame guard had kept up to 64 bands for every later still, so each still cost 16 x 64 frames. Halving at 25 ms leaves bands under 50 ms, below the 100 ms that doubles them, so the two rules do not fight.
+- **The dives re-aim only when needed.** `dive_simplex` keeps its cursor while the camera's own ray under it still hits, and runs the 375-ray numpy march only when it misses.
+
+Locally the session went from 10,045 frames and 9 minutes to 5,116 frames and 5.3 minutes.
+
+### 27.9 Start views and slices
 
 From the sponge's start eye the corner tetrahedron is seen along the line through two opposite edge midpoints, where it looks like a flat square, and the cube's centre lies outside it. For the corner simplices (base 2 and m = 2; `Camera.simplex`) the camera looks at the simplex's centroid (1/(n+1) on each axis), from another side (`START_2`), and the overview radius is the simplex's. The halving rules (m > 2) fill most of the cube and keep the cube's centre, start view and presets; changing m between the two moves the centre and, in overview, resets the view. The 4D slices have their own presets, placed where they cut the pentatope:
 
@@ -1435,7 +1446,7 @@ From the sponge's start eye the corner tetrahedron is seen along the line throug
 
 The diagonal slice is regular because the coordinates have no binary digit in common, so their sum has no carries: the points with sum 1/2 have exactly one coordinate with digit 1 at every place from the second on, which is the Sierpinski tetrahedron of the four points e_i / 2. A preset may carry its own start eye (the diagonal one does). The inset map draws the simplex's edges and the cross-section of its triangles instead of the cube's.
 
-### 27.9 Tests
+### 27.10 Tests
 
 - `test_sdf.py`: sign, lower bound, usefulness (above 0.4 of the true distance) and Lipschitz of the base-2 estimate against brute force in 2D, 3D and 4D; table, exact fractions, removal levels and the scalar twin agree; `falseHit` never calls a hit false with the shape within r and catches the corner hits; every hit of the numpy marcher on the level-3 tetrahedron has the shape within half a footprint.
 - `test_levels.py`: within `far` of the camera the pruned base-2 table removes exactly the exact rule's points (cameras next to dyadic walls included), and a deep dyadic camera builds its table fast. `test_shader.py`: four base-2 marcher scenes (overview and dives to copy corners, where many levels meet) against numpy. `test_carpet.py`: five triangle cases. `test_camera.py`, `test_camera2d.py`: the controls in base 2, the wheel aimed at a deep corner, the anchor, and a family change resetting the view.

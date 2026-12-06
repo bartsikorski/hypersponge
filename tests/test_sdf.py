@@ -204,7 +204,8 @@ def test_base2_table_matches_exact(n, m, L):
 @pytest.mark.parametrize("n,m,L", [(3, 2, 3), (3, 3, 3), (4, 2, 3)])
 def test_base2_false_hit_is_sound(n, m, L):
     """Design 27.7: where three holes meet, de falls towards 0 off the shape.  falseHit calls such
-    hits false only when nothing of the shape is within the radius it skips; the scalar twin agrees."""
+    hits false only when nothing of the shape is within r, and the step it returns crosses no part
+    of the shape; it catches the corner hits; the scalar twin agrees."""
     from hypersponge.core.sdf import _false_hit_scalar, false_hit, table_rows
     rng = np.random.default_rng(7 + n + m)
     cs, size = cells_b2(n, m, L)
@@ -215,17 +216,24 @@ def test_base2_false_hit_is_sound(n, m, L):
     p = g + rng.uniform(-1, 1, (N, n)) * 2.0 ** -(L + 2)
     q = np.zeros((N, 4))
     q[:, :n] = p
+    D = np.zeros((N, 4))
+    D[:, :n] = rng.normal(size=(N, n))
+    D /= np.linalg.norm(D, axis=1)[:, None]
     r = 0.4 * size
     d = de_table(q, tb, dtype=np.float64)
-    skip = false_hit(q, tb, 0.0, r, dtype=np.float64)
+    skip = false_hit(q, D, tb, 0.0, r, dtype=np.float64)
     td = true_dist(p, cs, size)
     assert np.all(skip[td <= r * (1 - 1e-9)] == 0), "a hit with the shape within r called false"
-    assert np.all(td[skip > 0] >= skip[skip > 0] - 1e-12)
+    assert np.all(skip[skip > 0] >= r)
     if m == 2:
         assert ((d < r) & (td > 2 * r)).any(), "no corner lines to test on"
         assert np.all(skip[(d < r) & (td > 2 * r)] > 0), "a false hit left standing"
+    # the step crosses only removed cells (it may end just past the box's face, 0.01 of a cell)
+    for k in np.linspace(0.0, 1.0, 9):
+        seg = p + D[:, :n] * (k * np.maximum(skip - 0.011 * size, 0))[:, None]
+        assert np.all(true_dist(seg[skip > 0], cs, size) > 0), k
     for j in range(300):
-        assert _false_hit_scalar(list(q[j, :n]), rows, 0.0, r) == pytest.approx(skip[j], abs=1e-12)
+        assert _false_hit_scalar(list(q[j, :n]), list(D[j, :n]), rows, 0.0, r) == pytest.approx(skip[j], abs=1e-12)
 
 
 def test_base2_march_hits_are_on_the_shape():

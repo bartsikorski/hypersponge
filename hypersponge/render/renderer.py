@@ -8,7 +8,8 @@ Long-frame guard (design 16.3): when a moving frame at the lowest scale takes ov
 still sample over 250 ms, the renderer switches to bands.  Each frame then draws one horizontal
 band (a scissored draw): moving frames update the scene band by band, and a still sample is built
 band by band in its own target and added to the accumulation when complete.  The number of bands
-doubles while one band takes over 100 ms and halves while a whole pass takes under 40 ms.
+doubles while one band takes over 100 ms and halves while a whole pass takes under 40 ms or one band
+under 25 ms.
 """
 from __future__ import annotations
 
@@ -34,7 +35,8 @@ LONG_STILL_MS = 250.0     # ... or a still sample slower than this switches to b
 BANDS_START = 8
 BANDS_MAX = 64
 BAND_SLOW_MS = 100.0      # a band slower than this doubles the number of bands
-PASS_FAST_MS = 40.0       # a whole pass faster than this halves it
+PASS_FAST_MS = 40.0       # a whole pass faster than this halves it ...
+BAND_FAST_MS = 25.0       # ... and so does one band faster than this: halved, it stays under 100 ms
 
 
 def shader_source(name: str, common: bool = True) -> str:
@@ -246,10 +248,12 @@ class Renderer:
         self.pass_ms = 0.0
 
     def _adapt_bands(self, band_ms: float, pass_ms: float) -> None:
-        """More bands while one band is slow, fewer while a whole pass is fast (1 = guard off)."""
+        """More bands while one band is slow, fewer while a whole pass or one band is fast (1 = guard
+        off).  After a slow view a cheaper one goes back to fewer, longer bands instead of keeping
+        many tiny ones, each of which costs a whole frame."""
         if band_ms > BAND_SLOW_MS and self.bands < BANDS_MAX:
             self.bands *= 2
-        elif pass_ms < PASS_FAST_MS and self.bands > 1:
+        elif (pass_ms < PASS_FAST_MS or band_ms < BAND_FAST_MS) and self.bands > 1:
             self.bands //= 2
         else:
             return

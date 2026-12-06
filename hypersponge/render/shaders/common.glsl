@@ -103,6 +103,51 @@ float mergeTerm(inout Merge s, vec4 q, vec4 a, vec4 srt, vec4 pl, vec4 ph, float
     return -emin;
 }
 
+// mergeTerm without the axis, for de(): the same value, and no axis bookkeeping in the loop
+struct MergeV { vec4 oWall; vec4 oW; vec4 oB; vec4 iWall; vec4 iW; vec4 iB; };
+
+float mergeValue(inout MergeV s, vec4 q, vec4 a, vec4 srt, vec4 pl, vec4 ph, float w) {
+    float s2 = srt[uM - 2], s1 = srt[uM - 1];
+    vec4 A = mix(vec4(s2), vec4(s1), lessThanEqual(a, vec4(s2)));
+    bvec4 ins = lessThan(a, vec4(0.0));
+    vec4 fin = vec4(ins);
+    vec4 tol = vec4(0.25 * w);
+    vec4 fa = fin * vec4(greaterThan(s.oW, vec4(0.0))) * vec4(lessThan(abs(s.oWall - ph), tol));
+    vec4 xa = max(pl - q, q - (s.oWall + s.oW));
+    vec4 below = mix(ph, pl - w, lessThan(q, pl));
+    vec4 fb = (1.0 - fin) * vec4(greaterThan(s.iW, vec4(0.0))) * vec4(lessThan(abs(below - s.iWall), tol));
+    vec4 xb = max(s.iWall - w - q, q - (s.iWall + s.iW));
+    vec4 e = max(max(mix(xb, xa, ins), A), mix(s.iB, s.oB, ins));
+    e = mix(vec4(BIG), e, greaterThan((fa + fb) * (1.0 - uOff), vec4(0.5)));
+    float emin = min(min(e.x, e.y), min(e.z, e.w));
+    bvec4 on = lessThan(uOff, vec4(0.5));
+    bvec4 i_on = bvec4(vec4(ins) * vec4(on));
+    bvec4 o_on = bvec4((1.0 - fin) * vec4(on));
+    s.iWall = mix(s.iWall, pl, i_on);
+    s.iW = mix(s.iW, vec4(w), i_on);
+    s.iB = mix(s.iB, A, i_on);
+    s.oWall = mix(s.oWall, mix(pl + 2.0 * w, pl, lessThan(q, pl)), o_on);
+    s.oW = mix(s.oW, vec4(w), o_on);
+    s.oB = mix(s.oB, A, o_on);
+    return -emin;
+}
+
+// base 2: the estimate alone (the marcher's every step)
+float deBase2Value(vec4 q, float lodcut) {
+    vec4 b;
+    float d = boxDist(q, b);
+    vec4 qc = min(q, uBoxHi);                              // past the upper face: as on it
+    MergeV s = MergeV(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0));
+    for (int i = 0; i < uCount; i++) {
+        if (uW[i] < lodcut) break;
+        vec4 pl, ph;
+        vec4 a = wallDist2(qc, i, pl, ph);
+        vec4 srt = sort4(a);
+        d = max(d, max(-srt[uM - 1], mergeValue(s, qc, a, srt, pl, ph, uW[i])));
+    }
+    return d;
+}
+
 // base 2: the estimate with the joined boxes, and the row and axis that set it
 float deBase2(vec4 q, float lodcut, out int row, out int axis) {
     vec4 b;
@@ -163,10 +208,7 @@ float maskTerm(vec4 q, int i, out int ax) {
 
 // distance estimate; rows narrower than lodcut are skipped
 float de(vec4 q, float lodcut) {
-    if (uBase < 2.5 && uMaskOn == 0) {
-        int row, axis;
-        return deBase2(q, lodcut, row, axis);
-    }
+    if (uBase < 2.5 && uMaskOn == 0) return deBase2Value(q, lodcut);
     vec4 b;
     float d = boxDist(q, b);
     int ax;
@@ -220,10 +262,12 @@ int removalRow(vec4 q, float lodcut) {
 
 // base 2 (design 27.7): where three or more holes of different levels meet, de can fall to 0 off the
 // shape, so a hit can stand on a corner line or dot of empty space.  The hit at p is checked against
-// the cells of the finest row in use that come within r of p (at most two per axis): when every one
-// of them is removed, nothing of the shape is that close.  Returns the radius checked, safe to step
-// on by, or 0 when the hit stands.
-float falseHit(vec4 p, float lodcut, float r) {
+// the cells of the finest row in use that come within r of p (its own and, per axis, the neighbour
+// across a wall closer than r: at most two per axis).  Each such cell is wholly kept or wholly
+// removed by every row in use.  When one is kept the hit stands (returns 0).  When all are removed,
+// nothing of the shape is within r, and the ray may go on to just past where it leaves the box of
+// those cells (returns that distance, at least r).
+float falseHit(vec4 p, vec4 D, float lodcut, float r) {
     int f = -1;
     for (int i = 0; i < uCount; i++) {
         if (uW[i] < lodcut) break;
@@ -232,16 +276,20 @@ float falseHit(vec4 p, float lodcut, float r) {
     if (f < 0 || uW[f] > 0.5 * BIG) return 0.0;              // the cube alone: de is exact
     float w = uW[f];
     r = min(r, 0.5 * w);
-    vec4 u = (p - uLo[f]) / w;
-    vec4 c = floor(u);
-    vec4 e = (u - c) * w;                                     // position in the cell
+    vec4 c = floor((p - uLo[f]) / w);
+    vec4 lo = uLo[f] + c * w;                                 // the cell [lo, lo + w] holding p
+    vec4 e = p - lo;
     vec4 nb = vec4(greaterThan(e, vec4(w - r))) - vec4(lessThan(e, vec4(r)));
     nb = mix(nb, vec4(0.0), uOff);
     for (int s = 0; s < 16; s++) {
         vec4 sb = vec4(ivec4(s, s >> 1, s >> 2, s >> 3) & 1);
         if (any(greaterThan(sb, abs(nb)))) continue;          // no neighbour on that axis
-        vec4 q = mix(uLo[f] + (c + 0.5 + sb * nb) * w, p, uOff);
-        if (removalRow(q, lodcut) == -1) return 0.0;
+        if (removalRow(mix(lo + (0.5 + sb * nb) * w, p, uOff), lodcut) == -1) return 0.0;
     }
-    return r;
+    bvec4 flat_ = bvec4(max(vec4(lessThan(abs(D), vec4(1.0e-20))), uOff));
+    vec4 Ds = mix(D, vec4(1.0), flat_);
+    vec4 blo = lo + min(nb, 0.0) * w, bhi = lo + (1.0 + max(nb, 0.0)) * w;
+    vec4 tx = mix((blo - p) / Ds, (bhi - p) / Ds, greaterThan(Ds, vec4(0.0)));
+    tx = mix(tx, vec4(BIG), flat_);
+    return max(min(min(tx.x, tx.y), min(tx.z, tx.w)), r) + 0.01 * w;
 }

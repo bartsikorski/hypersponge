@@ -23,7 +23,7 @@ PRESETS = {                                    # 4D slices, name: (ana, slice of
 }
 START_PRESET = "diagonal"                      # the 4D view at start-up
 
-# the corner simplices, base 2 with m = 2 (design 27.8).  From START a corner tetrahedron is seen along the
+# the corner simplices, base 2 with m = 2 (design 27.9).  From START a corner tetrahedron is seen along the
 # line through two opposite edge midpoints, where it looks like a flat square, and the cube's
 # centre is outside it.  So the camera looks at the simplex's centroid, from another side, and the
 # 4D slices are placed where they cut the pentatope (h from the centroid, which is 1/5 on each axis).

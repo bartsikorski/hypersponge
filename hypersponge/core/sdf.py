@@ -293,10 +293,12 @@ def removal_row(q, tb: Table, lodcut: float, dtype=np.float32):
     return out
 
 
-def false_hit(p, tb: Table, lodcut, r, dtype=np.float32):
-    """The shader's falseHit (design 27.7) for points p (N, 4) with per-point lodcut and r: the
-    radius checked when every cell of the finest row in use within r of p is removed, else 0."""
+def false_hit(p, D, tb: Table, lodcut, r, dtype=np.float32):
+    """The shader's falseHit (design 27.7) for points p (N, 4) on rays D (N, 4), per-point lodcut
+    and r: 0 when a cell of the finest row in use within r of p is kept, else the distance along D
+    to just past where the ray leaves the box of those (removed) cells, at least r."""
     p = np.asarray(p, dtype=dtype)
+    D = np.asarray(D, dtype=dtype)
     N = p.shape[0]
     lo, hi, w, blo, bhi = tb.arrays(dtype)
     off = tb.off.astype(bool)
@@ -307,11 +309,11 @@ def false_hit(p, tb: Table, lodcut, r, dtype=np.float32):
     wf = w[fi]
     ok = (f >= 0) & (wf <= dtype(0.5 * BIG))
     wf = np.where(ok, wf, dtype(1.0))
+    W = wf[:, None]
     lof = np.where(ok[:, None], lo[fi], dtype(0.0))
     r = np.minimum(r, dtype(0.5) * wf)
-    u = (p - lof) / wf[:, None]
-    c = np.floor(u)
-    e = (u - c) * wf[:, None]
+    c0 = lof + np.floor((p - lof) / W) * W
+    e = p - c0
     nb = (e > (wf - r)[:, None]).astype(dtype) - (e < r[:, None]).astype(dtype)
     nb[:, off] = 0
     kept = ~ok
@@ -320,10 +322,17 @@ def false_hit(p, tb: Table, lodcut, r, dtype=np.float32):
         valid = ~np.any(sb[None, :] > np.abs(nb), axis=1) & ~kept
         if not np.any(valid):
             continue
-        q = lof[valid] + (c[valid] + dtype(0.5) + sb * nb[valid]) * wf[valid, None]
+        q = c0[valid] + (dtype(0.5) + sb * nb[valid]) * W[valid]
         q[:, off] = p[valid][:, off]
         kept[np.nonzero(valid)[0][removal_row(q, tb, lodcut[valid], dtype) == -1]] = True
-    return np.where(kept, dtype(0.0), r)
+    flat = (np.abs(D) < dtype(1e-20)) | off[None, :]
+    Ds = np.where(flat, dtype(1.0), D)
+    b0 = c0 + np.minimum(nb, 0) * W
+    b1 = c0 + (dtype(1.0) + np.maximum(nb, 0)) * W
+    tx = np.where(Ds > 0, (b1 - p) / Ds, (b0 - p) / Ds)
+    tx = np.where(flat, dtype(BIG), tx)
+    step = np.maximum(tx.min(axis=1), r) + dtype(0.01) * wf
+    return np.where(kept, dtype(0.0), step).astype(dtype)
 
 
 def march(tb: Table, dirs, pix_angle: float, far: float, max_steps: int = 200, lod: float = 1.0,
@@ -347,7 +356,7 @@ def march(tb: Table, dirs, pix_angle: float, far: float, max_steps: int = 200, l
         h = d < np.float32(hit) * foot
         if tb.b == 2 and not isinstance(tb.m, Mask) and np.any(h):
             hi_ = np.nonzero(h)[0]
-            skip = false_hit(p[hi_], tb, np.float32(lod) * foot[hi_], np.float32(0.5) * foot[hi_])
+            skip = false_hit(p[hi_], dirs[idx][hi_], tb, np.float32(lod) * foot[hi_], np.float32(0.5) * foot[hi_])
             d[hi_] = np.maximum(d[hi_], skip)                   # a false hit (design 27.7): step on
             h[hi_[skip > 0]] = False
         hitm[idx[h]] = True
@@ -505,7 +514,7 @@ def free_distance(rows, direction, pix_angle: float, far: float, max_steps: int 
         p = [direction[i] * t for i in range(n)]
         d = de_scalar(p, rows, lod * foot)
         if d < hit * foot:
-            skip = _false_hit_scalar(p, rows, lod * foot, 0.5 * foot) if check else 0.0
+            skip = _false_hit_scalar(p, direction, rows, lod * foot, 0.5 * foot) if check else 0.0
             if skip == 0.0:
                 return t, True
             d = max(d, skip)                         # a false hit (design 27.7): step on
@@ -542,8 +551,9 @@ def _removed_b2(q, rows, lodcut) -> bool:
     return False
 
 
-def _false_hit_scalar(p, rows, lodcut, r) -> float:
-    """falseHit for one point (design 27.7): r when every finest cell within r of p is removed."""
+def _false_hit_scalar(p, D, rows, lodcut, r) -> float:
+    """falseHit for one point p on a ray D (design 27.7): 0 when a finest cell within r of p is
+    kept, else the distance to just past where the ray leaves the box of those cells, at least r."""
     n, levels = rows[0], rows[2]
     f = None
     for lev in levels:
@@ -554,15 +564,19 @@ def _false_hit_scalar(p, rows, lodcut, r) -> float:
         return 0.0
     w, lo = f[0], f[1]
     r = min(r, 0.5 * w)
-    c, opts = [], []
+    c0, opts = [], []
     for i in range(n):
-        u = (p[i] - lo[i]) / w
-        ci = math.floor(u)
-        e = (u - ci) * w
-        c.append(ci)
-        opts.append([0, -1] if e < r else [0, 1] if e > w - r else [0])
+        ci = lo[i] + math.floor((p[i] - lo[i]) / w) * w
+        e = p[i] - ci
+        c0.append(ci)
+        opts.append((0, -1) if e < r else (0, 1) if e > w - r else (0,))
     for steps in itertools.product(*opts):
-        q = [lo[i] + (c[i] + 0.5 + steps[i]) * w for i in range(n)]
-        if not _removed_b2(q, rows, lodcut):
+        if not _removed_b2([c0[i] + (0.5 + steps[i]) * w for i in range(n)], rows, lodcut):
             return 0.0
-    return r
+    te = BIG
+    for i in range(n):
+        if abs(D[i]) >= 1e-20:
+            b0 = c0[i] + min(opts[i]) * w
+            b1 = c0[i] + (1 + max(opts[i])) * w
+            te = min(te, ((b1 if D[i] > 0 else b0) - p[i]) / D[i])
+    return max(te, r) + 0.01 * w
