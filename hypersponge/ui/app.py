@@ -12,11 +12,15 @@ from pathlib import Path
 import moderngl
 from imgui_bundle import hello_imgui, imgui
 
+from .. import __version__
+from .. import settings as settings_io
 from ..core.camera import Camera2D, CameraND
+from ..core.frame import PRESETS
+from ..core.pad import PadInput, pad_controls, pad_motion
 from ..core.rule import Rule
 from ..render.context import GL_REQUIRE, describe
 from ..render.renderer import Renderer
-from ..render.styles import StyleSettings, styles_for
+from ..render.styles import STYLES, StyleSettings, styles_for
 
 MODE_LABELS = {"2d": "2D carpet", "3d": "3D sponge", "4d": "4D sponge"}
 AVAILABLE = ("2d", "3d", "4d")
@@ -68,16 +72,28 @@ def read_input(fb_scale) -> InputSnapshot:
 
 
 class App:
-    def __init__(self, mode: str = "3d", size=(1600, 900), selftest: str | None = None):
-        self.mode = mode
+    def __init__(self, mode: str | None = "3d", size=(1600, 900), selftest: str | None = None,
+                 settings: settings_io.Settings | None = None):
+        # the scripted test runs with the defaults and leaves the user's settings file alone
+        if settings is None:
+            settings = settings_io.Settings(welcome_seen=True) if selftest else settings_io.load()
+        self.settings = settings
+        self.version = __version__
+        self.gl_name = None
+        self.mode = mode if mode is not None else settings.mode
         self.window_size = tuple(size)
         self.style = StyleSettings()
         self.cams = {"2d": Camera2D(Rule(2, 2), *size), "3d": CameraND(Rule(3, 2), *size),
                      "4d": CameraND(Rule(4, 2), *size)}
+        self.moving = False              # the view changed this frame (the HUD's reticle)
+        self.gamepad = None              # ui.gamepad.Gamepad, made in post_init (needs the window's GLFW)
+        self.pad_prev = None             # the controller's buttons last frame
+        self.pad_name = ""
+        self.pad_active = False
         self.sigma_moving = False        # 3D and 4D: the scene scale is still settling after a move
         self.ui_visible = True
         self.show_help = False
-        self.show_inset = True
+        self.show_inset = settings.show_inset
         self.full_screen = False
         self.fb = (0, 0)
         self.fb_scale = (1.0, 1.0)
@@ -94,9 +110,66 @@ class App:
         self.errors = []
         self.ctx = self.renderer = None
         self.selftest = None
+        self.apply_settings()
         if selftest:
             from .selftest import SelfTest
             self.selftest = SelfTest(self, selftest)
+
+    # ---- settings ----------------------------------------------------------------------------
+    def apply_settings(self) -> None:
+        """Take the saved settings into the explorer (startup and Reset all settings)."""
+        s = self.settings
+        self.show_inset = s.show_inset
+        st = StyleSettings()
+        for k, v in (s.style or {}).items():
+            if hasattr(st, k) and isinstance(v, type(getattr(st, k))):
+                setattr(st, k, v)
+        if st.style not in STYLES:
+            st.style = "sponge"
+        st.occlusion = min(1.0, max(0.0, float(st.occlusion)))
+        st.quality = min(1.0, max(0.0, float(st.quality)))
+        if st.palette not in ("pastel", "ember", "ice"):
+            st.palette = "pastel"
+        if st.background not in ("dark", "light"):
+            st.background = "dark"
+        self.style = st
+        self.set_fov(s.fov)
+        self.set_view_range(s.view_range)
+        if self.style.style not in styles_for(self.mode):
+            self.style.style = "sponge"
+
+    def collect_settings(self) -> settings_io.Settings:
+        """The settings as they stand now, for saving."""
+        from dataclasses import asdict
+        s = self.settings
+        s.mode = self.mode
+        s.show_inset = bool(self.show_inset)
+        s.style = asdict(self.style)
+        s.fov = float(self.cams["3d"].fov)
+        s.view_range = float(self.cams["3d"].view_range)
+        return s.clean()
+
+    def save_settings(self) -> bool:
+        if self.selftest is not None:
+            return False
+        return settings_io.save(self.collect_settings())
+
+    def reset_settings(self) -> None:
+        keep_welcome = True
+        self.settings = settings_io.Settings(welcome_seen=keep_welcome)
+        self.apply_settings()
+        self.notify("settings reset to the defaults")
+
+    def set_fov(self, fov: float) -> None:
+        """Field of view of the 3D and 4D cameras (they share it)."""
+        for cam in (self.cams["3d"], self.cams["4d"]):
+            cam.set_fov(float(fov))
+        self.sigma_moving = self.mode != "2d"
+
+    def set_view_range(self, view_range: float) -> None:
+        for cam in (self.cams["3d"], self.cams["4d"]):
+            cam.set_view_range(float(view_range))
+        self.sigma_moving = self.mode != "2d"
 
     # ---- state -------------------------------------------------------------------------------
     @property
@@ -117,6 +190,7 @@ class App:
     def set_mode(self, mode: str) -> None:
         if mode in AVAILABLE and mode in self.cams:
             self.mode = mode
+            self.sigma_moving = mode != "2d"
             if self.style.style not in styles_for(mode):
                 self.style.style = "sponge"
             self.drag = None
@@ -135,7 +209,21 @@ class App:
     def post_init(self):
         self.ctx = moderngl.create_context(require=GL_REQUIRE)
         self.renderer = Renderer(self.ctx)
-        print(f"[hypersponge] OpenGL: {describe(self.ctx)}", flush=True)
+        self.gl_name = describe(self.ctx)
+        print(f"[hypersponge] OpenGL: {self.gl_name}", flush=True)
+        try:
+            from .gamepad import Gamepad
+            self.gamepad = Gamepad(mappings=settings_io.config_dir() / "gamecontrollerdb.txt")
+            if self.gamepad.lib is not None and not self.gamepad.same_instance_as(
+                    hello_imgui.get_glfw_window_address()):
+                print("[hypersponge] controller: the GLFW library found is not the window's", flush=True)
+                self.gamepad.error = "the GLFW library found is not the window's"
+        except Exception as e:
+            print(f"[hypersponge] controller support off: {e}", flush=True)
+            self.gamepad = None
+
+    def before_exit(self):
+        self.save_settings()
 
     def setup_imgui_config(self):
         io = imgui.get_io()
@@ -157,15 +245,8 @@ class App:
 
     def show_gui(self):
         try:
-            from . import help as help_window
-            from . import inset, panel
-            if self.ui_visible:
-                panel.draw_panel(self)
-            if self.show_inset:
-                inset.draw_inset(self)
-            panel.draw_status(self)
-            if self.show_help:
-                help_window.draw_help(self)
+            from . import hud
+            hud.draw(self)
         except Exception:
             self.internal_error("interface")
 
@@ -193,7 +274,7 @@ class App:
         self.handle_input(inp, dt)
         if self.camera.mode == "4d" and self.camera.step_auto(dt):
             self.sigma_moving = True
-        if self.sigma_moving:
+        if self.sigma_moving and self.camera.mode != "2d":
             self.sigma_moving = self.camera.update_sigma(dt)
         self.renderer.frame(self.camera, self.style)
         self.renderer.present(self.ctx.screen, (0, 0, W, H))
@@ -208,7 +289,7 @@ class App:
             # nothing left to draw and no key held: let hello_imgui wait for input
             auto = self.camera.mode == "4d" and (self.camera.auto_slide or self.camera.auto_turn)
             quiet = (self.renderer.complete and not inp.keys and self.drag is None and not self.sigma_moving
-                     and not auto)
+                     and not auto and not self.pad_active)
             try:
                 hello_imgui.get_runner_params().fps_idling.enable_idling = quiet
             except Exception:
@@ -292,8 +373,92 @@ class App:
                         turn = (plus in k) - (minus in k)
                         if turn:
                             cam.rotate(axis, 3, turn * TURN_SPEED * dt)
-        if cam.mode != "2d" and cam.key() != key0:
+        pad = self.read_pad()
+        if pad is not None:
+            self.handle_pad(pad, dt)
+        if self.camera is not cam:                # a controller button changed the mode
+            cam = self.camera
+            self.moving = True
+        else:
+            self.moving = cam.key() != key0
+        if cam.mode != "2d" and self.moving:
             self.sigma_moving = True
+
+    # ---- game controller -----------------------------------------------------------------------
+    def read_pad(self) -> PadInput | None:
+        g, s = self.gamepad, self.settings
+        if g is None or not s.pad_enabled:
+            self.pad_active = False
+            return None
+        st = g.poll()
+        if g.name != self.pad_name:
+            if g.name:
+                self.notify(f"controller connected: {g.name} (F1 lists the buttons)")
+            elif self.pad_name:
+                self.notify("controller disconnected")
+            self.pad_name = g.name
+        pi = pad_controls(st, self.pad_prev, s.pad_deadzone, s.pad_invert_look, s.pad_invert_zoom)
+        self.pad_prev = st.buttons if st is not None else None
+        self.pad_active = pi.active
+        return pi if st is not None else None
+
+    def handle_pad(self, pi: PadInput, dt: float) -> None:
+        """Sticks and triggers move the camera through its own safe moves; buttons do the common
+        actions (design section 24)."""
+        cam = self.camera
+        m = pad_motion(pi, cam.mode, dt, self.settings.pad_speed)
+        if cam.mode == "2d":
+            if m.pan2d != (0.0, 0.0):
+                cam.fly(m.pan2d[0], m.pan2d[1], 1.0)
+            if m.wheel:
+                cam.zoom(m.wheel, (0.0, 0.0))
+        else:
+            if m.fly_scale > 0:
+                cam.fly(m.fly, m.fly_scale)
+            if m.turn != (0.0, 0.0):
+                # overview: the object turns the way the stick points, like a drag; inside: look that way
+                s = 1.0 if cam.overview() else -1.0
+                cam.drag_rotate(s * m.turn[0], s * m.turn[1], 1.0)
+            if m.roll:
+                cam.roll(m.roll)
+            if m.wheel:
+                cam.wheel(m.wheel, (0.0, 0.0, 1.0))
+            if cam.mode == "4d":
+                if m.slide:
+                    cam.slide(m.slide)
+                for axis, a in enumerate(m.turn4d):
+                    if a:
+                        cam.rotate(axis, 3, a)
+        if pi.active:
+            self.hint = False
+        p = pi.pressed
+        if "cross" in p and cam.mode == "4d":
+            cam.auto_slide = not cam.auto_slide
+            self.notify("auto slide " + ("on" if cam.auto_slide else "off"))
+        if "circle" in p and cam.mode == "4d":
+            names = list(PRESETS)
+            i = names.index(cam.preset_name) if cam.preset_name in names else -1
+            cam.preset(names[(i + 1) % len(names)])
+            self.notify(f"{cam.preset_name} slice")
+        if "square" in p:
+            names = styles_for(self.mode)
+            i = names.index(self.style.style) if self.style.style in names else -1
+            self.style.style = names[(i + 1) % len(names)]
+            self.notify(f"style: {self.style.style}")
+        if "l3" in p:
+            cam.reset()
+        if "r3" in p:
+            self.show_inset = not self.show_inset
+        if "options" in p:
+            self.ui_visible = not self.ui_visible
+        if "create" in p:
+            self.screenshot_request = True
+        if "ps" in p:
+            self.show_help = not self.show_help
+        if "triangle" in p:
+            order = ("2d", "3d", "4d")
+            self.set_mode(order[(order.index(self.mode) + 1) % 3])
+            self.notify(MODE_LABELS[self.mode])
 
     def toggle_full_screen(self) -> None:
         if not self.full_screen:
@@ -317,9 +482,14 @@ class App:
         return path
 
 
-def run_app(mode: str = "3d", size=(1600, 900), selftest: str | None = None) -> int:
+def run_app(mode: str | None = None, size=(1600, 900), selftest: str | None = None) -> int:
+    from . import theme
     app = App(mode, size, selftest)
+    if theme.ASSETS.exists():
+        hello_imgui.set_assets_folder(str(theme.ASSETS))
     rp = hello_imgui.RunnerParams()
+    if app.settings.ui_scale > 0 and not selftest:
+        rp.dpi_aware_params.dpi_window_size_factor = app.settings.ui_scale
     rp.app_window_params.window_title = "Hypersponge"
     rp.app_window_params.window_geometry.size = tuple(size)
     rp.app_window_params.restore_previous_geometry = not selftest
@@ -340,6 +510,10 @@ def run_app(mode: str = "3d", size=(1600, 900), selftest: str | None = None) -> 
     rp.callbacks.show_gui = app.show_gui
     rp.callbacks.before_swap = app.before_swap
     rp.callbacks.setup_imgui_config = app.setup_imgui_config
+    rp.callbacks.before_exit = app.before_exit
+    rp.callbacks.setup_imgui_style = lambda: theme.setup_style(settings_io.ACCENTS[app.settings.accent])
+    rp.callbacks.default_icon_font = hello_imgui.DefaultIconFont.font_awesome6
+    rp.callbacks.load_additional_fonts = theme.load_fonts
     hello_imgui.run(rp)
     if selftest:
         try:

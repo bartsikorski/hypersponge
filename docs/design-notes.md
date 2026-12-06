@@ -1221,3 +1221,96 @@ Everything in section 19.4 is built: `CameraND` for n = 4 with the presets, slic
 14. **Version 0.3.0.**
 
 Still open from 19.4: Bart tries the 4D controls and says which feel wrong, and a 4D bench on the RTX 5060 Ti.
+
+## 23. The interface after mandelscope (5 December 2026)
+
+Bart asked for "a minimal modern UI in the same style as mandelscope" and chose the HUD only, without the old panel as a second style. The plan for this round, with the gamepad and the look, is in the [Hypersponge: gamepad, new interface and look](https://claude.ai/artifact/SDs28VypV6ENxGz9XBDN6c) document. This section records the interface as built. It replaces sections 6.1, 6.2 and 17.6, and the panel layout of 17.5; the fields and ranges of 17.5 stay.
+
+### 23.1 Layout
+
+The picture fills the window. Everything else floats over it, in the theme of mandelscope's Cinematic HUD (`ui/theme.py`): outlined panels at 82% opacity, 2 to 3 pixel rounding, small-caps section labels with a hairline, Inter for labels and JetBrains Mono for numbers, one accent colour.
+
+| Place | Content |
+| --- | --- |
+| Top left | A dot in the accent, HYPERSPONGE, then the shape (for example "4D MENGER SPONGE · DIAGONAL SLICE", with "· LEVEL k" when the max level is set). Under it the picture status (SAMPLE 5/16, READY, SLOW FRAMES · N BANDS) with a thin progress bar |
+| Top right | Icon row: 2D, 3D, 4D; Home, picture (F12), full screen (F11), inset map (M); side panel, controls card (F1) |
+| Right | The side panel under the icon row and above the inset map, 340 pixels wide at scale 1 |
+| Bottom left | The first-run hint in the accent; DEPTH as a large 3 with the exponent, "≈ 10^-x"; a ruler of the depth on a 10, 20, 50, 100 ... scale; chips OVERVIEW or INSIDE, RULE m, FPS and warnings in orange (rows dropped, inside a level k hole) |
+| Bottom right | The inset map on the panel colour with a hairline; left of it the frame time, render scale, table rows and the GPU name |
+| Top centre | Messages (picture saved, errors in coral) as a pill that fades after 4 seconds |
+| Centre | A small reticle while the view moves |
+| Bottom edge | The accumulation progress as a 2 pixel line |
+
+Dark gradients behind the top 130 and bottom 210 pixels keep the readouts legible on the bright sponge, and every readout has a one-pixel shadow. Tab hides everything but the picture; the inset map follows M on its own.
+
+### 23.2 Side panel
+
+A text tab strip as in mandelscope: the current tab shows its icon and name in the accent with a line under it, the others an icon with a tooltip.
+
+| Tab | Content |
+| --- | --- |
+| Explore | Mode (three buttons), Shape (rule m with its label, unlimited levels, max level), View (Reset, Picture, field of view, view distance, inset map) |
+| 4D slice (4D only) | Preset slices as two rows of three, offset, the six plane jogs, auto slide, auto turn with its plane, the ana and h read-out |
+| Look | Style, palette (Levels), background, fog and occlusion (3D, 4D) or inverted (2D), quality |
+| Settings | Accent colour (ice, gold, coral, lime, lilac; gold by default), show hints, interface size for the next start or follow the system, show the welcome card again, the settings file's path, reset all settings, version and OpenGL renderer |
+
+Labels sit above full-width sliders. The 3D and 4D cameras now share the field of view and the view distance (`App.set_fov`, `App.set_view_range`), so the setting is the same in both modes.
+
+### 23.3 Cards
+
+- **Welcome card** on the first start: a modal with seven rows of basic controls and a "Start exploring" button that closes it for good. The Settings tab can show it again.
+- **Controls card** (F1, or the keyboard icon): centred, up to 920 pixels wide, the table of 5.2 in three columns and the two notes. The side panel steps aside while it is open.
+
+### 23.4 Settings saved between runs
+
+`hypersponge/settings.py` keeps `settings.json` in `%APPDATA%\hypersponge` on Windows and in `$XDG_CONFIG_HOME/hypersponge` (or `~/.config/hypersponge`) elsewhere; `HYPERSPONGE_HOME` overrides both. It holds the last mode, accent, panel open and tab, inset map, hints, welcome card seen, interface size, the style settings, field of view, view distance, and the controller fields that the gamepad pull request uses. It is written when the window closes, through a temporary file. A missing or broken file gives the defaults; a value of the wrong kind falls back to its default and a number out of range is clamped, field by field; unknown keys are ignored. Camera positions are not saved, so every start opens in the overview. `gui --mode` still wins over the saved mode. The scripted session never reads or writes the file, and every test gets a settings folder of its own.
+
+### 23.5 Fonts
+
+`hypersponge/assets/fonts` holds Inter (Regular, SemiBold), JetBrains Mono (Regular, Light, Medium) and Font Awesome 6 Free Solid, copied from mandelscope with their SIL OFL 1.1 licences (about 2.2 MB, listed in `THIRD_PARTY_NOTICES.md`). Without them the program falls back to ImGui's own font.
+
+### 23.6 Tests
+
+- `tests/test_settings.py`: round trip, missing and broken files, field-by-field fallback and clamping, the settings folder from the environment, the app applying and collecting settings, `--mode` winning, repaired style values, reset, the scripted session not writing the file, and the HUD's texts (shape, status, ruler, GPU name, chips).
+- The scripted session gains 8 steps here (76; section 24 adds 3 more): each panel tab in 4D, two accents, the panel closed and the welcome card. Every step's screenshot shows the HUD, so a look through `report_shots/` reviews the whole interface.
+- Golden pictures are unchanged: F12 and `render` save the picture without the interface.
+
+Version 0.4.0.
+
+## 24. Game controller (5 December 2026)
+
+Any controller that GLFW knows (PlayStation, Xbox, Switch Pro and others, over USB or Bluetooth) drives all three modes. The layout follows mandelscope where the two programs overlap: the left stick moves, R2 and L2 zoom, the right stick turns. Bart chose to reach the fourth dimension by holding L1.
+
+### 24.1 Mapping
+
+| Control | 2D carpet | 3D sponge and 4D slice |
+| --- | --- | --- |
+| Left stick | Pan, one view height per second at full tilt | Fly forward, back and sideways, one sigma per second (like W A S D) |
+| Right stick | Up and down zoom | Turn, 100 degrees per second: the object about its centre in overview (as a drag would), look the way the stick points inside |
+| R2 / L2 | Zoom in / out at the centre, 6 notches of 1.25 per second | Fly towards / back from the surface at the centre, 6 wheel notches per second |
+| D-pad up / down | none | Rise / sink (R F) |
+| D-pad left / right | none | Roll (Q E), 90 degrees per second |
+| R1 (hold) | 4 times faster | 4 times faster |
+| L1 (hold), 4D only | none | Right stick turns the slice into w: sideways in (right, ana), up and down in (up, ana); left stick up and down slides the slice (4 notches per second), sideways turns (forward, ana). The 3D motions stop while L1 is held |
+| Cross / A | none | 4D: auto slide on or off |
+| Circle / B | none | 4D: next preset slice |
+| Square / X | Next style | Next style |
+| Triangle / Y | Next mode | Next mode (2D, 3D, 4D) |
+| L3 / R3 (press) | Reset / inset map | Reset / inset map |
+| Options / Menu, Create / View, PS / Xbox | Hide the interface, save the picture, controls card | same |
+
+Sticks have a radial dead zone (0.15 by default) and a squared response, triggers a 6% dead zone and a squared response. The Speed setting multiplies every rate.
+
+### 24.2 Code
+
+- `core/pad.py` is pure Python: `pad_controls(reading, previous buttons, dead zone, invert look, invert zoom) -> PadInput` and `pad_motion(PadInput, mode, dt, speed) -> PadMotion`. No GLFW, no window.
+- `ui/gamepad.py` is mandelscope's: it loads the GLFW library that imgui-bundle ships through ctypes, checks that it is the window's own copy, rescans for a controller once a second, and reads `gamecontrollerdb.txt` from the settings folder for pads GLFW does not know.
+- `App.read_pad` and `App.handle_pad` turn a reading into the camera's existing moves (`fly`, `drag_rotate`, `roll`, `wheel`, `slide`, `rotate`; `Camera2D.fly` and `zoom`), so the motion rule and the leash hold for the controller exactly as for the mouse. The window does not idle while a stick, trigger or button is in use. Connecting and disconnecting show a message.
+- The Controller tab shows the controller's name, an on/off switch, speed (0.25 to 4), dead zone (0.05 to 0.4), invert look, swap R2 and L2, and the button table for the current mode. The controls card (F1) has a second table with the controller, and the welcome card a controller row. The settings are saved with the others (section 23.4).
+- Fixed on the way: switching to 2D while the 3D scene scale was still settling called a method the 2D camera does not have. A mouse click on the 2D button could hit it too; the controller's Triangle found it.
+
+### 24.3 Tests
+
+- `tests/test_pad.py`: the dead zone and response, triggers and pads without triggers, invert look and zoom, pressed-this-frame, the motion each mode takes, the L1 layer in 4D only, sticks moving each mode, every button, the connect message and the off switch, and a fuzz of 3,000 random readings in 3D and 4D (buttons included) that checks the camera never enters solid, stays on its leash and keeps an orthonormal frame.
+- The scripted session drives fake readings: fly in 3D with the left and right sticks, Triangle to 4D, L1 with both sticks, Cross for auto slide, Triangle back to 3D, and a screenshot of the Controller tab. 79 steps in all.
+- A real controller cannot be tested in CI; Bart checks one on his PC.

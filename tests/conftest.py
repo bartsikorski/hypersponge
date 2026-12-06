@@ -31,3 +31,9 @@ def ctx():
 def renderer(ctx):
     from hypersponge.render.renderer import Renderer
     return Renderer(ctx, dynamic=False)
+
+
+@pytest.fixture(autouse=True)
+def _own_settings_folder(tmp_path_factory, monkeypatch):
+    """Every test reads and writes settings in a folder of its own, never the user's."""
+    monkeypatch.setenv("HYPERSPONGE_HOME", str(tmp_path_factory.mktemp("settings")))
