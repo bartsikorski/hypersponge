@@ -161,6 +161,7 @@ class Camera2D:
 FOV = 50.0                # default vertical field of view, degrees (panel: 30 to 90)
 VIEW_RANGE = 40.0         # default view distance in units of sigma (panel: 10 to 300)
 DRAG_K = math.radians(0.3)          # drag rotation per pixel
+ORBIT_STEP = math.radians(2.0)      # orbit: largest piece of arc checked against the motion rule
 SIGMA_SETTLE = 1e-3                 # update_sigma stops moving sigma below this change (log3)
 SLIDE_NOTCH = 0.08                  # 4D: one slide notch moves the slice by this many sigma
 AUTO_SLIDE_SECONDS = 8.0            # 4D overview: auto slide crosses the cube in this time, each way
@@ -447,6 +448,59 @@ class CameraND:
         s = -1.0 if self.overview() else 1.0
         self.rotate(0, 2, s * k * dx)
         self.rotate(1, 2, s * k * dy_up)
+
+    def orbit_pivot(self, cursor):
+        """Ctrl + left-drag or middle-drag goes down: the point under the cursor as an offset from
+        the eye in camera coordinates (local units at the current depth), or None when the ray
+        misses or the camera is in overview (there the pivot is the centre already)."""
+        if self.overview():
+            return None
+        d = self.cursor_dir(cursor)
+        t, hit = self.free(self.F[:, :3] @ d)
+        if not hit:
+            return None
+        return (np.append(d * t, 0.0), self.pos.E)
+
+    def orbit(self, dx: float, dy_up: float, pivot, k: float = DRAG_K) -> float:
+        """Turn about a pivot point (design 25.1): the eye moves on a sphere around it and keeps
+        looking at it, so the point under the cursor stays put.  Each part of the arc obeys the
+        motion rule; where a wall is in the way the turn stops there.  Without a pivot this is
+        drag_rotate.  Returns the fraction of the turn made."""
+        if pivot is None:
+            self.drag_rotate(dx, dy_up, k)
+            return 1.0
+        v, E0 = pivot
+        total = k * math.hypot(dx, dy_up)
+        if total == 0.0:
+            return 1.0
+        n = max(1, math.ceil(total / ORBIT_STEP))
+        for i in range(n):
+            ok = (self._orbit_step(0, 2, -k * dx / n, v, E0) and self._orbit_step(1, 2, -k * dy_up / n, v, E0))
+            if not ok:
+                return i / n
+        return 1.0
+
+    def _orbit_step(self, i: int, j: int, angle: float, v, E0: int) -> bool:
+        if angle == 0.0:
+            return True
+        y = -np.asarray(v, float) * 3.0 ** (self.pos.E - E0)          # eye - pivot, camera coords
+        d = (self.F @ givens(i, j, angle) - self.F) @ y              # local units
+        s = float(np.linalg.norm(d))
+        f = 1.0
+        if s > 0.0:
+            t, _ = self.free(d / s)
+            f = min(1.0, 0.5 * t / s)
+            if f < 0.02:
+                return False
+            if f < 1.0:                   # a wall in the way: the part of the arc up to half way there
+                d = (self.F @ givens(i, j, f * angle) - self.F) @ y
+            d0 = self.eye_world() - self.c
+            if np.linalg.norm(d0 + d * 3.0 ** -self.pos.E) > max(LEASH, np.linalg.norm(d0)):
+                return False
+            self.pos.move(d)
+        self.F = orthonormalize(self.F @ givens(i, j, f * angle))
+        self.refresh()
+        return f >= 1.0
 
     def wheel(self, notches: float, dir_cam=(0.0, 0.0, 1.0)) -> None:
         """Move 20% of the way to the surface under the cursor per notch; wheel back undoes it.

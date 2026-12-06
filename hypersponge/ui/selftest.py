@@ -289,6 +289,34 @@ class SelfTest:
             return {"depth": cam.depth, "frames": frames, "rows": len(cam.table.w), "spread": round(spread, 1),
                     "ok": cam.depth >= 60 and cam.de > 0 and not cam.overview() and spread > 5}
 
+        def orbit_3d():
+            """Middle-drag from the window centre while immersed: the eye circles the point under
+            the centre, which stays the same distance ahead."""
+            cam = a.camera
+            t0, hit0 = cam.free(cam.F[:, 2])
+            t0 *= 3.0 ** -cam.depth                                   # world units
+            before = st.picture()
+            W, H = a.fb
+            pivots = []
+            down = (False, False, True)
+            st.snap.mouse, st.snap.down, st.snap.clicked = (W / 2.0, H / 2.0), down, down
+            yield
+            pivots.append(a.drag is not None and a.drag.get("pivot") is not None)
+            x = W / 2.0
+            for _ in range(12):
+                x += 10
+                st.snap.mouse, st.snap.down = (x, H / 2.0), down
+                yield
+            st.snap.down = (False, False, False)
+            yield
+            yield from st.settle()
+            t1, hit1 = cam.free(cam.F[:, 2])
+            t1 *= 3.0 ** -cam.depth
+            d = diff(before, st.picture())
+            ratio = t1 / t0 if t0 > 0 else 0.0
+            return {"pivot": pivots[0], "change": round(d, 2), "ahead_ratio": round(ratio, 3),
+                    "ok": pivots[0] and hit0 and hit1 and d > 0.5 and 0.8 < ratio < 1.25 and not cam.overview()}
+
         def rule_step(**kw):
             def f():
                 a.set_rule(**kw)
@@ -710,6 +738,7 @@ class SelfTest:
               ("restore_3d", restore_3d),
               ("keys_then_home", keys_then_home),
               ("dive_3d", dive),
+              ("orbit_3d", orbit_3d),
               ("home_3d", go_home),
               ("mode_2d", to_2d),
               ("wheel_100", wheel_100),

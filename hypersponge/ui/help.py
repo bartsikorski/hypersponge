@@ -9,6 +9,8 @@ CONTROLS = [               # (input, 2D, 3D and 4D)
     ("Left-drag", "Pan: the picture follows the mouse",
      "Overview: turn the sponge about its centre. Immersed: look around"),
     ("Right-drag", "Pan", "Slide sideways and up or down; the point under the cursor follows the mouse"),
+    ("Ctrl + drag, middle-drag", "Pan",
+     "Circle the point under the cursor: it stays put while the view turns around it (overview: as left-drag)"),
     ("Wheel", "Zoom by 1.25 per notch, keeping the point under the cursor",
      "Move 20% of the way to the surface under the cursor; wheel back undoes it"),
     ("W S A D", "Pan by one view height per second", "Fly forward, back, left, right"),

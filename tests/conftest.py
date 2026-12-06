@@ -7,6 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from hypersponge import software  # noqa: E402
+
+if software.requested():          # HYPERSPONGE_SOFTWARE=1: Mesa llvmpipe before any OpenGL loads
+    software.enable()
+
 
 def pytest_addoption(parser):
     parser.addoption("--update-golden", action="store_true",

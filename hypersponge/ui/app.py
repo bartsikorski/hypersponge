@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 import traceback
 from dataclasses import dataclass, field
@@ -41,6 +42,7 @@ class InputSnapshot:
     keys: set = field(default_factory=set)       # held keys (names)
     pressed: set = field(default_factory=set)    # keys pressed this frame
     shift: bool = False
+    ctrl: bool = False
     ui_mouse: bool = False                       # the mouse is over the interface
     typing: bool = False                         # a text field has the keyboard
 
@@ -66,6 +68,7 @@ def read_input(fb_scale) -> InputSnapshot:
     snap.keys = {n for n, k in KEYMAP.items() if imgui.is_key_down(k)}
     snap.pressed = {n for n, k in KEYMAP.items() if imgui.is_key_pressed(k, False)}
     snap.shift = bool(io.key_shift)
+    snap.ctrl = bool(io.key_ctrl)
     snap.ui_mouse = bool(io.want_capture_mouse)
     snap.typing = bool(io.want_text_input)
     return snap
@@ -104,7 +107,7 @@ class App:
         self.drag = None                 # {"button": b, "last": (x, y), "grab": g} while a drag lasts
         self.hint = True                 # first-run hint until the first drag or wheel
         self.notice = ("", 0.0)          # (text, shown until)
-        self.screenshot_dir = Path.cwd()
+        self.screenshot_dir = Path(os.environ.get("HYPERSPONGE_SHOTS") or Path.cwd())
         self.screenshot_request = False
         self.last_screenshot = None
         self.errors = []
@@ -316,11 +319,15 @@ class App:
         mx, my = inp.mouse
         cursor = (mx - W / 2.0, H / 2.0 - my)
         if self.drag is None and not inp.ui_mouse:
-            for b in (0, 1):
+            for b in (0, 1, 2):
                 if inp.clicked[b]:
-                    self.drag = {"button": b, "last": (mx, my), "grab": None}
+                    self.drag = {"button": b, "last": (mx, my), "grab": None, "pivot": None,
+                                 "orbit": b == 2 or (b == 0 and inp.ctrl and not inp.shift)}
                     if b == 1 and cam.mode != "2d":
                         self.drag["grab"] = cam.grab(cursor)
+                    if self.drag["orbit"] and cam.mode != "2d":
+                        self.drag["pivot"] = cam.orbit_pivot(cursor)
+                        self.drag["at"] = (mx, my)
                     break
         if self.drag is not None:
             b = self.drag["button"]
@@ -330,6 +337,8 @@ class App:
                 if dx or dy:
                     if cam.mode == "2d":
                         cam.pan(dx, -dy)
+                    elif self.drag["orbit"]:
+                        cam.orbit(dx, -dy, self.drag["pivot"])
                     elif b == 0 and inp.shift and cam.mode == "4d":
                         cam.drag_turn(dx, -dy)
                     elif b == 0:

@@ -34,8 +34,9 @@ run.bat bench                               frame times on this GPU
 uv run pytest -q                            the tests
 ```
 
-In 3D: left-drag to turn the sponge (or look around once inside), the wheel to fly towards the
-point under the cursor, right-drag to slide, W A S D R F to fly, Q E to roll. In 2D: drag or
+In 3D: left-drag to turn the sponge (or look around once inside), Ctrl + drag or middle-drag
+to circle the point under the cursor once inside, the wheel to fly towards the point under the
+cursor, right-drag to slide, W A S D R F to fly, Q E to roll. In 2D: drag or
 W A S D to pan, the wheel to zoom about the cursor. In 4D the 3D controls work in the slice,
 and Shift + left-drag turns the slice into the fourth direction, Shift + wheel (or comma and
 period) slides it, and 1 2, 3 4, 5 6 turn right, up or forward into the fourth direction. The
@@ -48,6 +49,17 @@ Settings tab picks the accent colour and interface size. Settings are kept in
 A game controller works too: left stick flies, right stick turns, R2 / L2 dive, and in 4D holding
 L1 turns the sticks into slice controls (F1 lists every button).
 
+### The stand-alone program
+
+`Build Hypersponge.exe.bat` builds `dist\Hypersponge\Hypersponge.exe` (with `hypersponge-cli.exe`
+for the commands above); copy the whole `dist\Hypersponge` folder anywhere, no Python needed. A
+tag `v*` pushed to GitHub builds the same folder as a zip on the Releases page, with Mesa's
+software OpenGL in `software\`.
+
+Without a usable OpenGL 3.3 driver (a virtual machine, a remote desktop), add `--software` to
+any command to run on the processor with Mesa's llvmpipe: slower, the same pictures. From the
+source folder, `run.bat get-mesa` downloads Mesa once (on Linux it is part of the system).
+
 ## What is here
 
 | Path | Content |
@@ -55,6 +67,7 @@ L1 turns the sticks into slice controls (F1 lists every button).
 | [`hypersponge/`](hypersponge) | The program: `core/` (rule, positions, level table, distance estimator, frames, cameras), `render/` (shaders, renderer, styles), `ui/` (window, panel, inset map, help, scripted session), `cli.py` |
 | [`tests/`](tests) | pytest: the prototype checks, both shaders against numpy, golden pictures, the camera rules, the command line, and a scripted GUI session |
 | [`docs/design-notes.md`](docs/design-notes.md) | The full design: the maths, rendering, camera and controls, interface, code layout, test plan, stages, and reference sections for whoever writes the code |
+| [`packaging/`](packaging) | PyInstaller spec and entry scripts for `Hypersponge.exe` |
 | [`prototype/`](prototype/README.md) | Reference code (numpy and GLSL) and seven check scripts. Everything the design claims as verified is checked here |
 
 ## The idea in short
