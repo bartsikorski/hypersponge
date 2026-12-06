@@ -6,6 +6,7 @@ the fourth axis is switched off.
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 import numpy as np
@@ -21,6 +22,43 @@ PRESETS = {                                    # 4D slices, name: (ana, slice of
     "generic": ((1, 2, 3, 4), 0.0),
 }
 START_PRESET = "diagonal"                      # the 4D view at start-up
+
+# the corner simplices, base 2 with m = 2 (design 27.8).  From START a corner tetrahedron is seen along the
+# line through two opposite edge midpoints, where it looks like a flat square, and the cube's
+# centre is outside it.  So the camera looks at the simplex's centroid, from another side, and the
+# 4D slices are placed where they cut the pentatope (h from the centroid, which is 1/5 on each axis).
+# A third entry is the preset's own start eye, in slice coordinates
+START_2 = np.array([-1.6, 0.6, -1.5])
+PRESETS_2 = {
+    "corner": ((0, 0, 0, 1), 1 / 64 - 0.2),    # w = 1/64: nearly the corner tetrahedron, a facet
+    "dust": ((0, 0, 0, 1), 1 / 3 - 0.2),       # w = 1/3: a tetrahedral dust of dimension 1
+    "diagonal": ((1, 1, 1, 1), -0.15, (-1.64, 0.82, 0.49)),   # x + y + z + w = 1/2: exactly the
+                                                              # regular Sierpinski tetrahedron
+    "face diagonal": ((0, 0, 1, 1), (1 / 3 - 0.4) / math.sqrt(2)),        # z + w = 1/3
+    "cell diagonal": ((0, 1, 1, 1), (1 / 3 - 0.6) / math.sqrt(3)),        # y + z + w = 1/3
+    "generic": ((1, 2, 3, 4), 0.0),
+}
+
+
+def presets(simplex: bool = False) -> dict:
+    """The 4D preset slices of the cube's shapes, or of the corner simplex."""
+    return PRESETS_2 if simplex else PRESETS
+
+
+def shape_centre(n: int, simplex: bool = False) -> np.ndarray:
+    """The point the overview looks at: the cube's centre, or the corner simplex's centroid."""
+    c = np.zeros(4)
+    c[:n] = 1.0 / (n + 1) if simplex else 0.5
+    return c
+
+
+def shape_vertices(n: int, simplex: bool = False) -> np.ndarray:
+    """Corners of the cube, or of the corner simplex (the origin and the unit vectors), (k, 4)."""
+    if simplex:
+        v = np.vstack([np.zeros(n), np.eye(n)])
+    else:
+        v = np.array([[(i >> a) & 1 for a in range(n)] for i in range(2 ** n)], dtype=float)
+    return np.hstack([v, np.zeros((len(v), 4 - n))])
 
 
 def givens(i: int, j: int, angle: float) -> np.ndarray:
@@ -72,12 +110,39 @@ def look_frame(B: np.ndarray, eye_s, target_s=(0.0, 0.0, 0.0), up_s=(0.0, 1.0, 0
     return F
 
 
-def slice_segments(ana, h: float, n: int = 4) -> list:
+def _cut_polygon(corners, a, c, h) -> list:
+    """The segment where the hyperplane (p - c) . a = h crosses a flat polygon, or none."""
+    s = [float((p - c) @ a - h) for p in corners]
+    s = [v if v != 0.0 else 1e-12 for v in s]
+    pts = []
+    k = len(corners)
+    for e in range(k):
+        p0, p1, s0, s1 = corners[e], corners[(e + 1) % k], s[e], s[(e + 1) % k]
+        if (s0 < 0) != (s1 < 0):
+            pts.append(p0 + (p1 - p0) * (s0 / (s0 - s1)))
+    if len(pts) == 2 and np.linalg.norm(pts[0] - pts[1]) > 1e-9:    # skip corner touches
+        return [(pts[0], pts[1])]
+    return []
+
+
+def shape_edges(n: int, simplex: bool = False) -> list:
+    """Edges of the unit cube or tesseract, or of the corner simplex, as 4-vector pairs."""
+    V = shape_vertices(n, simplex)
+    if simplex:
+        return [(V[i], V[j]) for i in range(len(V)) for j in range(i + 1, len(V))]
+    return [(V[i], V[i | 1 << k]) for i in range(len(V)) for k in range(n) if not (i >> k) & 1]
+
+
+def slice_segments(ana, h: float, n: int = 4, simplex: bool = False) -> list:
     """Line segments where the hyperplane (p - c) . ana = h cuts the square faces of the unit
-    n-cube (n = 4: 24 faces).  Together they are the edges of the cross-section polyhedron."""
+    n-cube (n = 4: 24 faces), or the triangles of the corner simplex (n = 4: 10), with c the
+    shape's centre.  Together they are the edges of the cross-section polyhedron."""
     a = np.asarray(ana, float)
-    c = np.full(4, 0.5)
-    c[n:] = 0.0
+    c = shape_centre(n, simplex)
+    if simplex:
+        V = shape_vertices(n, simplex)
+        return [seg for tri in itertools.combinations(range(n + 1), 3)
+                for seg in _cut_polygon([V[i] for i in tri], a, c, h)]
     segs = []
     for i in range(n):
         for j in range(i + 1, n):
@@ -92,13 +157,5 @@ def slice_segments(ana, h: float, n: int = 4) -> list:
                     p[i] = ui
                     p[j] = uj
                     corners.append(p)
-                s = [float((p - c) @ a - h) for p in corners]
-                s = [v if v != 0.0 else 1e-12 for v in s]
-                pts = []
-                for e in range(4):
-                    p0, p1, s0, s1 = corners[e], corners[(e + 1) % 4], s[e], s[(e + 1) % 4]
-                    if (s0 < 0) != (s1 < 0):
-                        pts.append(p0 + (p1 - p0) * (s0 / (s0 - s1)))
-                if len(pts) == 2 and np.linalg.norm(pts[0] - pts[1]) > 1e-9:    # skip corner touches
-                    segs.append((pts[0], pts[1]))
+                segs += _cut_polygon(corners, a, c, h)
     return segs

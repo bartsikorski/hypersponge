@@ -8,8 +8,8 @@ import time
 from imgui_bundle import icons_fontawesome_6 as fa
 from imgui_bundle import imgui
 
-from ..core.frame import PRESETS
 from ..core.rule import MAX_LEVEL_LIMIT, shape_choices
+from ..core.rule import matches as rule_matches
 from ..render.styles import PALETTES, STYLE_NAMES, styles_for
 from ..settings import ACCENTS, settings_path
 from . import theme
@@ -17,7 +17,7 @@ from .theme import V2, V4, section
 
 MODE_ORDER = ("2d", "3d", "4d")
 MODE_SHORT = {"2d": "2D", "3d": "3D", "4d": "4D"}
-PRESET_LABELS = {"menger": "Menger", "dust": "Dust", "diagonal": "Diagonal", "face diagonal": "Face diag.",
+PRESET_LABELS = {"menger": "Menger", "corner": "Corner", "dust": "Dust", "diagonal": "Diagonal", "face diagonal": "Face diag.",
                  "cell diagonal": "Cell diag.", "generic": "Generic"}
 JOGS = (("xy", 0, 1), ("xz", 0, 2), ("yz", 1, 2), ("xw", 0, 3), ("yw", 1, 3), ("zw", 2, 3))
 JOG_SPEED = 0.5                     # plane jogs: degrees per pixel dragged
@@ -122,26 +122,33 @@ def tab_explore(app) -> None:
     rule = app.rule
     section("Shape")
     choices = shape_choices(rule.n)
-    cur = next((i for i, (_, k, m) in enumerate(choices) if k == rule.mask and (k is not None or m == rule.m)),
-               len(choices))
-    labels = [c[0] for c in choices] + (["Custom shape"] if cur == len(choices) else [])
+    cur = next((i for i, (_, c) in enumerate(choices) if rule_matches(rule, c)), None)
+    if cur is None and rule.base == 2:             # a halving rule with m > 2: the simplex entry
+        cur = len(choices) - 1
+    custom = cur is None
+    labels = [c[0] for c in choices] + (["Custom shape"] if custom else [])
     theme.full_width()
-    changed, idx = imgui.combo("##shape", cur, labels)
+    changed, idx = imgui.combo("##shape", len(choices) if custom else cur, labels)
     if changed and idx < len(choices):
-        _, k, m = choices[idx]
-        if k is None:
-            app.set_rule(m=m)
+        c = choices[idx][1]
+        if c["mask"] is None:
+            app.set_rule(m=c["m"], base=c["base"])
         else:
-            app.set_rule(mask=k)
+            app.set_rule(mask=c["mask"], base=3)
     rule = app.rule
-    if rule.mask is None:
-        changed, m = _slider_int("Rule m", rule.m, 1, rule.n)
+    lo = 2 if rule.base == 2 else 1
+    if rule.mask is None and lo < rule.n:              # the triangle has no other m
+        changed, m = _slider_int("Rule m", rule.m, lo, rule.n)
         if changed:
             app.set_rule(m=m)
-    theme.label("Kept pieces (click to change)")
-    toggled = piece_grid(rule)
-    if toggled is not None:
-        toggle_piece(app, toggled)
+    if rule.base == 3:
+        theme.label("Kept pieces (click to change)")
+        toggled = piece_grid(rule)
+        if toggled is not None:
+            toggle_piece(app, toggled)
+    else:
+        theme.note("Halves at every level: a piece goes where m or more coordinates are in the upper "
+                   "half. m = 2 is the Sierpinski triangle, tetrahedron or pentatope, in corner form.")
     theme.note(app.rule.label())
     unlimited = rule.max_level is None
     ch, unlimited_new = imgui.checkbox("Unlimited levels", unlimited)
@@ -182,7 +189,7 @@ def tab_slice(app) -> None:
         return
     key0 = cam.key()
     section("Preset slices")
-    names = list(PRESETS)
+    names = list(cam.presets)
     for row in (names[:3], names[3:]):
         cur = row.index(cam.preset_name) if cam.preset_name in row else -1
         hit = theme.segmented([PRESET_LABELS[n] for n in row], cur, key="preset" + row[0])
@@ -338,11 +345,11 @@ TAB_DRAW = {"explore": tab_explore, "slice": tab_slice, "look": tab_look, "contr
 
 
 # ---- status --------------------------------------------------------------------------------------
-def depth_text(E: int) -> str:
-    """'3^-41 (10^-19.6)': the power of ten is E * log10(3)."""
+def depth_text(E: int, b: int = 3) -> str:
+    """'3^-41 (10^-19.6)': the power of ten is E * log10(b); b is the shape's base."""
     if E == 0:
-        return "3^0"
-    return f"3^-{E} (10^-{E * math.log10(3.0):.1f})"
+        return f"{b}^0"
+    return f"{b}^-{E} (10^-{E * math.log10(b):.1f})"
 
 
 def status_parts(app) -> list:
@@ -353,7 +360,7 @@ def status_parts(app) -> list:
     r = app.rule
     what = f"m = {r.m}" if r.mask is None else f"{r.kept_cells()} of {3 ** r.n} kept"
     rule = f"{r.name()} ({what}" + (f", max level {r.max_level})" if r.max_level else ")")
-    parts = [(MODE_LABELS[app.mode], None), (rule, None), (f"depth {depth_text(cam.depth)}", None)]
+    parts = [(MODE_LABELS[app.mode], None), (rule, None), (f"depth {depth_text(cam.depth, r.base)}", None)]
     if cam.mode != "2d":
         parts.append(("overview" if cam.overview() else "immersed", None))
     parts += [(f"{app.fps:.0f} fps", None), (f"scale {app.renderer.scale:.2f}" if app.renderer else "scale -", None),

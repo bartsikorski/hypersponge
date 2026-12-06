@@ -28,9 +28,9 @@ def frame_look(eye, target, up, basis):
     return basis @ np.stack([right, upv, fwd], axis=1)
 
 
-def zoom_in(eye, F3, n, m, steps, frac=0.7):
+def zoom_in(eye, F3, n, m, steps, frac=0.7, b=3):
     """The wheel-zoom rule of the prototype: a fraction of the way to the surface ahead."""
-    pos = Pos.from_floats(eye, 0)
+    pos = Pos.from_floats(eye, 0, b)
     pix = 2 * np.tan(np.radians(25.0)) / 540
     fwd = F3[:, 2].astype(np.float64)
     for _ in range(steps):
@@ -71,7 +71,34 @@ def scenes():
     eye = c + B @ np.array([1.5, 1.1, -1.9])
     F3 = frame_look(eye, c + B @ np.array([.11, .07, 0]), [0, 1, 0], B)
     out.append(("4D corners removed, oblique, depth", zoom_in(eye, F3, 4, sal4, 30), F3, 4, sal4, 240.0, "sponge"))
+    # the simplex family, base 2 (design 27)
+    eye = np.array([.5, .5, .5, 0]) + B3 @ np.array([1.45, 1.05, -1.75])
+    out.append(("tetrahedron overview", Pos.from_floats(eye, 0, 2), frame_look(eye, [.3, .3, .3, 0], [0, 1, 0], B3),
+                3, 2, 80.0, "levels"))
+    # zoom targets at corners of small copies, where the walls of many levels meet
+    F3 = frame_look(eye, [1 / 8, 1 / 4, 1 / 2, 0], [0, 1, 0], B3)
+    out.append(("tetrahedron, depth", zoom_in(eye, F3, 3, 2, 24, b=2), F3, 3, 2, 240.0, "sponge"))
+    F3 = frame_look(eye, [3 / 8, 1 / 4, 1 / 2, 0], [0, 1, 0], B3)
+    out.append(("3D halving m=3, depth", zoom_in(eye, F3, 3, 3, 24, b=2), F3, 3, 3, 240.0, "axes"))
+    B = slice_basis([1, 2, 3, 4])[:, :3]
+    target = np.array([1 / 16, 1 / 8, 1 / 4, 1 / 2])       # a corner of a level-4 copy, inside the cube
+    eye = target - 2.2 * (B @ np.array([-.4, -.3, .866]))
+    F3 = frame_look(eye, target, [0, 1, 0], B)
+    out.append(("pentatope, oblique, depth", zoom_in(eye, F3, 4, 2, 24, b=2), F3, 4, 2, 240.0, "wdepth"))
     return out
+
+
+def row_terms(q, tb):
+    """Each row's term of the m rule at points q, then the outer cube's (row -1): (N, rows + 1)."""
+    from hypersponge.core.sdf import _wall_dist
+    lo, hi, w, blo, bhi = tb.arrays(np.float32)
+    q = np.asarray(q, dtype=np.float32)
+    off = tb.off.astype(bool)
+    b = np.maximum(blo - q, q - bhi)
+    b[:, off] = -1e30
+    box = np.sqrt(np.sum(np.maximum(b, 0) ** 2, axis=1)) + np.minimum(b.max(axis=1), 0)
+    return np.stack([-np.sort(_wall_dist(q, lo[i], hi[i], w[i], off, np.float32, tb.b, bhi), axis=1)[:, tb.m - 1]
+                     for i in range(len(w))] + [box], axis=1)
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +146,15 @@ def test_marcher_matches_numpy(target, name, pos, F3, n, m, far, style):
     rel = np.abs(data[:, 0] - t)[both] / t[both]
     assert (gh == hit).mean() > 0.999, (gh == hit).mean()
     assert (rel > 1e-3).mean() < 0.001, (rel > 1e-3).mean()
-    assert (data[:, 2].astype(int) == row)[both].mean() > 0.99
+    same = data[:, 2].astype(int) == row
+    if tb.b == 2:
+        # base 2: walls of several levels (and the cube's faces) lie in one plane, so on such a face
+        # two rows tie and float noise picks either (design 27.3); a pixel counts if its row ties
+        terms = row_terms(D * t[:, None], tb)
+        g = np.clip(data[:, 2].astype(int), -1, len(tb.w) - 1)          # -1 indexes the cube's column
+        best = terms.max(axis=1)
+        same |= np.abs(terms[np.arange(len(g)), g] - best) <= 1e-3 * t * PIX
+    assert same[both].mean() > 0.99, same[both].mean()
     assert (np.floor(data[:, 3]).astype(int) == axis % 4)[both].mean() > 0.99
     prog.set(uOutMode=0)
     colg = draw(fbo, prog)

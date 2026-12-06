@@ -174,3 +174,79 @@ def test_normalize_2d_keeps_height_in_one_to_three():
         assert 1.0 <= hh < 3.0 or (p.E == 0 and hh == h)
         assert abs(hh * 3.0 ** -p.E - h) < 1e-12 * max(h, 1e-9) * 10
         assert all(abs(float(a - b)) < 1e-15 for a, b in zip(p.exact()[:2], x0[:2]))
+
+
+# ---- the simplex family, base 2 (design 27) ---------------------------------------------------------
+def pos_b2(n, E, kind, rng, rnd):
+    """A camera in base 2.  'dyadic': each axis ends in a long run of 0s or 1s (the camera next to
+    a point where the walls of many levels meet), 'corner': every axis at the same dyadic point."""
+    O = []
+    j0 = rnd.randrange(E) if E else 0
+    for i in range(4):
+        if i >= n or E == 0:
+            O.append(0)
+            continue
+        d = [rnd.choice("01") for _ in range(E)]
+        if kind == "dyadic":
+            j = rnd.randrange(E)
+            d[j:] = rnd.choice("01") * (E - j)
+        elif kind == "corner":
+            d[j0:] = "0" * (E - j0)
+        O.append(int("".join(d), 2))
+    f = rng.random(4)
+    f[n:] = 0.0
+    if kind in ("dyadic", "corner"):
+        f[:n] = np.where(rng.random(n) < 0.5, f[:n] * 1e-3, 1 - f[:n] * 1e-3) if kind == "dyadic" \
+            else f[:n] * 0.3
+    return Pos(O, f, E, 2)
+
+
+@pytest.mark.parametrize("n,m", [(2, 2), (3, 2), (3, 3), (4, 2), (4, 3)])
+def test_base2_table_matches_exact_within_far(n, m):
+    """Within `far` of the camera the pruned table removes exactly the exact rule's points, at the
+    same (coarsest) level, and its estimate is a lower bound with the right sign; deep cameras next
+    to points where many levels' walls meet stay within the 64 rows."""
+    from hypersponge.core.sdf import removal_level, removal_row
+    rng, rnd = np.random.default_rng(40 + n * m), random.Random(40 + n * m)
+    K = 6
+    for E in (0, 3, 30, 57, 58, 75, 160):
+        for kind in ("random", "dyadic", "corner"):
+            if E == 0 and kind != "random":
+                continue
+            pos = pos_b2(n, E, kind, rng, rnd)
+            far = rnd.choice((1.1, 40.0, 1000.0))
+            tb = level_table(pos, n, m, max_level=E + K, far=far)
+            case = (E, kind, far)
+            assert tb.dropped == 0 and len(tb.level) <= 2 ** n + 3 * n + K + 8, (case, tb.level)
+            N = 40
+            q = np.zeros((N, 4))
+            v = rng.normal(0, 1, (N, n))
+            v /= np.linalg.norm(v, axis=1)[:, None]
+            q[:, :n] = v * far * rng.random((N, 1)) ** 2
+            d = de_table(q, tb, dtype=np.float64)
+            row = removal_row(q, tb, 0.0, dtype=np.float64)
+            X = pos.exact()
+            s = F(2) ** E
+            for j in range(N):
+                x = [X[i] + F(float(q[j, i])) / s for i in range(n)]
+                if not all(0 < v < 1 for v in x):
+                    continue
+                ex = float(de_exact(x, m, E + K, b=2) * s)
+                tol = 1e-9 * (far + abs(ex))
+                assert d[j] <= ex + tol, case
+                if abs(ex) > tol:
+                    assert (d[j] > 0) == (ex > 0), case
+                k = removal_level(x, m, E + K, b=2)
+                assert (0 if row[j] == -1 else int(tb.level[row[j]])) == k, (case, k)
+
+
+def test_base2_deep_dyadic_table_is_fast():
+    import time
+    for xy in ([0.5, 0.75, 0.25], [0.25, 0.25, 0.25], [1 / 3, 0.5, 0.75]):
+        p = Pos.from_floats(xy, 0, 2)
+        p.rescale(3000)
+        p.move([0.3, 0.1, 0.2, 0.0])
+        t0 = time.perf_counter()
+        tb = level_table(p, 3, 2, far=40.0, fine_min=1e-3)
+        assert time.perf_counter() - t0 < 0.5
+        assert tb.dropped == 0 and len(tb.level) < 40, tb.level

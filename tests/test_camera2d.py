@@ -5,7 +5,7 @@ from fractions import Fraction as F
 import numpy as np
 import pytest
 
-from hypersponge.core.camera import MAX_HEIGHT, Camera2D, safe_fraction
+from hypersponge.core.camera import MAX_HEIGHT, START_HEIGHT, Camera2D, safe_fraction
 from hypersponge.core.position import Pos
 from hypersponge.core.rule import Rule
 from hypersponge.core.sdf import removal_row
@@ -15,18 +15,19 @@ H = 1080
 
 def under_cursor(cam, cur):
     X = cam.pos.exact()
-    s = F(3) ** cam.pos.E
+    s = F(cam.rule.base) ** cam.pos.E
     return [X[i] + F(cur[i] * cam.pixel) / s for i in range(2)]
 
 
-def new_cam(m=2):
-    return Camera2D(Rule(2, m), 1920, H)
+def new_cam(m=2, base=3):
+    return Camera2D(Rule(2, m, base=base), 1920, H)
 
 
-def test_zoom_keeps_the_point_under_the_cursor():
+@pytest.mark.parametrize("base", [3, 2])
+def test_zoom_keeps_the_point_under_the_cursor(base):
     rnd = random.Random(5)
-    cam = new_cam()
-    cam.pos = Pos.from_floats([0.25, 0.25, 0, 0])
+    cam = new_cam(base=base)
+    cam.pos = Pos.from_floats([0.25, 0.25, 0, 0], 0, base)
     cam.refresh()
     worst = 0.0
     rows = 0
@@ -36,13 +37,13 @@ def test_zoom_keeps_the_point_under_the_cursor():
         deep = cam.pos.E >= 3
         cam.zoom(rnd.choice([1, 1, 1, 2, -1]), cur)
         after = under_cursor(cam, cur)
-        hw = F(cam.height) / F(3) ** cam.pos.E
+        hw = F(cam.height) / F(base) ** cam.pos.E
         if deep and cam.pos.E >= 3:                     # near the top the centre clamp may act
             worst = max(worst, max(abs(float((a - b) / hw)) for a, b in zip(after, before)))
         rows = max(rows, len(cam.table.w))
-        assert 1.0 <= cam.height < 3.0 or cam.pos.E == 0
+        assert 1.0 <= cam.height < base or cam.pos.E == 0
         assert cam.table.dropped == 0
-    assert worst < 0.5 / H and cam.pos.E > 300 and rows <= 12      # under half a pixel
+    assert worst < 0.5 / H and cam.pos.E > 300 and rows <= (12 if base == 3 else 20)   # under half a pixel
 
 
 def test_zoom_out_returns_and_stops_and_pan_follows():
@@ -73,10 +74,10 @@ def test_zoom_out_returns_and_stops_and_pan_follows():
     assert all(abs(float((a - b) / hw)) < 1e-12 for a, b in zip(x0, x1))
 
 
-@pytest.mark.parametrize("m", [2, 1])
-def test_anchor_rule_never_ends_in_a_hole(m):
+@pytest.mark.parametrize("m,base", [(2, 3), (1, 3), (2, 2)])
+def test_anchor_rule_never_ends_in_a_hole(m, base):
     rng = np.random.default_rng(3)
-    cam = new_cam(m)
+    cam = new_cam(m, base)
     events = 0
     while cam.pos.E < 400:
         for half in (40, 200, 400):                     # a pixel near the centre that shows material
@@ -96,6 +97,21 @@ def test_anchor_rule_never_ends_in_a_hole(m):
             q = np.array([[cur[0] * cam.pixel, cur[1] * cam.pixel, 0, 0]])
             assert cam.table.covered == 0, (m, events, cam.pos.E)
             assert removal_row(q, cam.table, cam.pixel / 3, np.float64)[0] == -1, (m, events, cam.pos.E)
+
+
+def test_anchor_on_the_edge_of_a_hole_base2():
+    """Design 27.4: a cursor exactly on a hole's wall (dyadic floats land there) reads as kept, but
+    the cell that holds it is in the hole.  The anchor takes the kept neighbour cell instead."""
+    cam = new_cam(2, 2)
+    j = int(np.floor(np.log2(1.0 / (cam.cut * cam.pixel)) + 1e-9))
+    cur = (0.0, 0.3 * 2.0 ** -j / cam.pixel)             # world (1/2, 1/2 + 0.3 s): on the wall x = 1/2
+    q = np.array([[cur[0] * cam.pixel, cur[1] * cam.pixel, 0, 0]])
+    assert removal_row(q, cam.table, cam.pixel / 3, np.float64)[0] == -1
+    for _ in range(60):
+        cam.zoom(1, cur)
+        q = np.array([[cur[0] * cam.pixel, cur[1] * cam.pixel, 0, 0]])
+        assert removal_row(q, cam.table, cam.pixel / 3, np.float64)[0] == -1, cam.pos.E
+    assert cam.pos.E > 15
 
 
 def test_safe_fraction_has_no_digit_one_and_moves_little():
@@ -118,6 +134,11 @@ def test_rule_change_keeps_the_view_and_needs_a_2d_rule():
     assert cam.pos.E == pos.E and cam.height == h and cam.cut == 2.0
     with pytest.raises(ValueError):
         cam.set_rule(Rule(3, 2))
+    cam.set_rule(Rule(2, 2, base=2))                     # another family: back to the start view
+    assert cam.pos.E == 0 and cam.pos.b == 2 and cam.height == START_HEIGHT
+    q = np.zeros((1, 4))
+    q[0, :2] = (-0.2, -0.375)                            # world (0.3, 0.125): no digit 1 in common
+    assert removal_row(q, cam.table, cam.pixel / 3, np.float64)[0] == -1
 
 
 def test_key_changes_with_every_view_change():

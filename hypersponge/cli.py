@@ -66,7 +66,9 @@ def make_camera(args, size):
     n = int(args.mode[0])
     m = args.m if args.m is not None else 2
     try:
-        rule = Rule(n, m, args.max_level, shape_mask(n, args.shape, args.keep))
+        if args.simplex and (args.shape or args.keep):
+            raise UsageError("--simplex has no kept pieces: leave out --shape and --keep")
+        rule = Rule(n, m, args.max_level, shape_mask(n, args.shape, args.keep), 2 if args.simplex else 3)
     except ValueError as e:
         raise UsageError(str(e))
     cursor = _pair(args.cursor, "--cursor") if args.cursor else (0.0, 0.0)
@@ -90,10 +92,10 @@ def make_camera(args, size):
         raise UsageError("--fov must be between 10 and 150 degrees")
     cam = CameraND(rule, *size, fov=fov)
     if n == 4:
-        from .core.frame import PRESETS
         name = (preset or "diagonal").replace("-", " ").replace("_", " ").lower()
-        if name not in PRESETS:
-            raise UsageError(f"unknown preset {preset!r}; presets: {', '.join(p.replace(' ', '-') for p in PRESETS)}")
+        if name not in cam.presets:
+            names = ", ".join(p.replace(" ", "-") for p in cam.presets)
+            raise UsageError(f"unknown preset {preset!r} for this shape; presets: {names}")
         cam.preset(name)
     d = cam.cursor_dir(cursor)
     for _ in range(max(0, args.dive)):
@@ -124,7 +126,7 @@ def cmd_render(args) -> int:
     img = render_still(cam, st, samples=max(1, args.samples))
     Image.fromarray(img).save(args.output)
     where = "" if cam.mode == "2d" else (", overview" if cam.overview() else ", immersed")
-    print(f"{args.output}: {size[0]}x{size[1]}, {args.mode}, {cam.rule.name()}, depth 3^-{cam.depth}{where}, "
+    print(f"{args.output}: {size[0]}x{size[1]}, {args.mode}, {cam.rule.name()}, depth {cam.rule.base}^-{cam.depth}{where}, "
           f"{time.perf_counter() - t0:.2f} s")
     return 0
 
@@ -313,6 +315,9 @@ def build_parser():
     r.add_argument("--max-level", type=int, default=None)
     r.add_argument("--shape", default=None,
                    help="kept pieces from a preset: vicsek-cross, vicsek-saltire, corners-removed, mosely-snowflake")
+    r.add_argument("--simplex", action="store_true",
+                   help="the simplex family (halves at each level): with m = 2 the Sierpinski triangle, "
+                        "tetrahedron or pentatope")
     r.add_argument("--keep", default=None,
                    help="kept pieces as 3^n digits 0/1 (index d_0 + 3 d_1 + 9 d_2 + 27 d_3)")
     r.add_argument("--style", default="sponge")

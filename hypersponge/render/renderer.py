@@ -104,6 +104,8 @@ class Program:
         p["uOff"].value = tuple(float(v) for v in tb.off)
         mask = tb.m if isinstance(tb.m, Mask) else None
         p["uM"].value = 2 if mask is not None else int(tb.m)
+        if "uBase" in p:
+            p["uBase"].value = float(tb.b)
         if "uMaskOn" in p:
             p["uMaskOn"].value = 0 if mask is None else 1
             if mask is not None and "uMaskBox" in p:

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+The simplex family: the Sierpinski triangle, tetrahedron and pentatope, in corner form.
+
+- **Sierpinski triangle, tetrahedron and pentatope** at the end of the Explore tab's shape list.
+  They follow the same rule as the sponges with halves instead of thirds: a point goes when two or
+  more of its coordinates are in the upper half at some level. Zoom still has no limit (positions
+  are kept in base 2 for these shapes). In 3D and 4D the m slider also offers the **Halving rule**
+  with m = 3 or 4.
+- They are drawn in their corner form, with right angles at the origin. The regular form comes in
+  a later version.
+- **4D slices of the pentatope** have their own presets: the start slice x + y + z + w = 1/2 is
+  exactly the regular Sierpinski tetrahedron; Corner, Dust and three more slices sit where they
+  cut the pentatope. The camera starts looking at the simplex's centre, and the inset map draws
+  the simplex.
+- The depth reads in powers of 2 for these shapes. `render --simplex` renders them from the
+  command line (`--m 3` for the halving rule).
+- Rendering: walls of many levels meet in base 2, so the level table is pruned to stay short at any
+  depth, holes that touch face to face are joined, and a hit where several holes meet is checked
+  against the nearby cells, so no thin sheets, lines or dots appear in empty space. The sponges'
+  pictures do not change.
+- Tests: the base-2 estimator against brute force and exact fractions in 2D, 3D and 4D, the
+  shader against numpy for four new scenes, five triangle cases in 2D, a camera fuzz on the new
+  shapes, the false-hit check, and 8 new steps in the scripted session.
+
 ## 0.6.0 (unreleased)
 
 Shapes of your own: a grid editor for the kept pieces.
