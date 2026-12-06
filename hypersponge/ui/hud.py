@@ -91,7 +91,8 @@ def chips(app) -> list:
     out = []
     if cam.mode != "2d":
         out.append("OVERVIEW" if cam.overview() else "INSIDE")
-    out.append(f"RULE m = {app.rule.m}")
+    r = app.rule
+    out.append(f"RULE m = {r.m}" if r.mask is None else f"GRID {r.kept_cells()}/{3 ** r.n}")
     out.append(f"{app.fps:.0f} FPS")
     if app.pad_name:
         out.append("CONTROLLER")

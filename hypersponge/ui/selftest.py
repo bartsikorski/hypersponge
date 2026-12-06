@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 from imgui_bundle import hello_imgui
 
+from ..core import mask as masks
 from ..core.sdf import removal_row
 from ..render.context import describe
 from ..render.styles import StyleSettings
@@ -316,6 +317,24 @@ class SelfTest:
             ratio = t1 / t0 if t0 > 0 else 0.0
             return {"pivot": pivots[0], "change": round(d, 2), "ahead_ratio": round(ratio, 3),
                     "ok": pivots[0] and hit0 and hit1 and d > 0.5 and 0.8 < ratio < 1.25 and not cam.overview()}
+
+        def piece_toggle(i):
+            """The grid editor's toggle on piece i (as a click does), then the same toggle back."""
+            def f():
+                from . import panel
+                before = st.picture()
+                k0 = a.rule.kept_pieces()
+                ok1 = panel.toggle_piece(a, i)
+                yield from st.settle()
+                d = diff(before, st.picture())
+                k1 = a.rule.kept_pieces()
+                ok2 = panel.toggle_piece(a, i)
+                yield from st.settle()
+                back = a.rule.kept_pieces() == k0
+                safe = a.mode == "2d" or a.camera.de > 0
+                return {"rule": a.rule.label(), "change": round(d, 2),
+                        "ok": ok1 and ok2 and k1[i] != k0[i] and back and safe and d > 0.5}
+            return f
 
         def rule_step(**kw):
             def f():
@@ -735,6 +754,9 @@ class SelfTest:
               ("m_3_3d", rule_step(m=3)),
               ("max_level_1_3d", rule_step(m=2, max_level=1)),
               ("max_level_3_3d", rule_step(max_level=3)),
+              ("vicsek_cross_3d", changed(lambda: a.set_rule(max_level=None, mask=masks.preset("Vicsek cross", 3)))),
+              ("snowflake_3d", changed(lambda: a.set_rule(mask=masks.preset("Mosely snowflake", 3)))),
+              ("piece_toggle_3d", piece_toggle(0)),
               ("restore_3d", restore_3d),
               ("keys_then_home", keys_then_home),
               ("dive_3d", dive),
@@ -758,6 +780,8 @@ class SelfTest:
               ("m_2_2d", changed(lambda: a.set_rule(m=2))),
               ("max_level_3_2d", changed(lambda: a.set_rule(max_level=3))),
               ("max_level_1_2d", changed(lambda: a.set_rule(max_level=1))),
+              ("vicsek_saltire_2d", changed(lambda: a.set_rule(max_level=None, mask=masks.preset("Vicsek saltire", 2)))),
+              ("piece_toggle_2d", piece_toggle(4)),
               ("restore_2d", restore_2d),
               ("deep_2d", deep_2d),
               ("home_again_2d", go_home),
@@ -778,6 +802,8 @@ class SelfTest:
               ("accent_ice", accent("ice")),
               ("accent_gold", accent("gold")),
               ("tab_explore", panel_tab("explore")),
+              ("corners_removed_4d", changed(lambda: a.set_rule(mask=masks.preset("Corners removed", 4)))),
+              ("m_2_4d", changed(lambda: a.set_rule(m=2))),
               ("style_wdepth_4d", changed(set_style(style="wdepth"))),
               ("style_axes_4d", changed(set_style(style="axes"))),
               ("dive_4d", dive_4d),

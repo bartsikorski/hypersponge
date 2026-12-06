@@ -5,6 +5,7 @@ from fractions import Fraction as F
 import numpy as np
 import pytest
 
+from hypersponge.core import mask as masks
 from hypersponge.core.camera import Camera2D
 from hypersponge.core.position import Pos
 from hypersponge.core.rule import Rule
@@ -32,12 +33,18 @@ CASES = [
     ("carpet at (1/4,3/4), depth 3^-150", place((0.25, 0.75), 150), 1.4, 2, None),
     ("carpet, depth 3^-300, off centre", place((0.25, 0.25), 300, (0.37, -0.21)), 2.9, 2, None),
     ("carpet, on the edge of a big hole", place((1 / 3, 0.25), 80, (0.2, 0.1)), 1.2, 2, None),
+    ("Vicsek cross, whole square", place((0.5, 0.5)), 1.3, masks.preset("Vicsek cross", 2), None),
+    ("Vicsek saltire, depth 3^-60", place((0.5, 0.5), 60, (0.31, -0.17)), 1.7,
+     masks.preset("Vicsek saltire", 2), None),
+    ("snowflake, level cap 4", place((0.4, 0.6)), 0.8, masks.preset("Mosely snowflake", 2), 4),
 ]
 
 
 @pytest.mark.parametrize("name,pos,height,m,max_level", CASES, ids=[c[0] for c in CASES])
 def test_carpet_shader(renderer, name, pos, height, m, max_level):
-    cam = Camera2D(Rule(2, m, max_level), W, H)
+    rule = Rule(2, m, max_level) if isinstance(m, int) else Rule(2, 2, max_level, mask=m)
+    m = rule.cut
+    cam = Camera2D(rule, W, H)
     cam.pos = pos.copy()
     cam.height = height
     cam.refresh()

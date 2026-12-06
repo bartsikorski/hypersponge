@@ -4,6 +4,7 @@ and shade_ref.py.  Needs an OpenGL 3.3 context."""
 import numpy as np
 import pytest
 
+from hypersponge.core import mask as masks
 from hypersponge.core.frame import slice_basis
 from hypersponge.core.levels import level_table, normalize
 from hypersponge.core.position import Pos
@@ -58,6 +59,18 @@ def scenes():
     F3 = frame_look(eye, c + B @ np.array([.11, .07, 0]), [0, 1, 0], B)
     out.append(("4D oblique, depth 3^-88", zoom_in(eye, F3, 4, 2, 80), F3, 4, 2, 240.0, "wdepth"))
     out.append(("4D oblique m=3, 3^-44", zoom_in(eye, F3, 4, 3, 40), F3, 4, 3, 240.0, "clay"))
+    # masks of kept pieces (design 26)
+    vic3, snow3, sal4 = (masks.make(nn, masks.preset(name, nn)) for nn, name in
+                         ((3, "Vicsek cross"), (3, "Mosely snowflake"), (4, "Corners removed")))
+    eye = np.array([.5, .5, .5, 0]) + B3 @ np.array([1.45, 1.05, -1.75])
+    out.append(("3D Vicsek cross overview", Pos.from_floats(eye), frame_look(eye, [.5, .5, .5, 0], [0, 1, 0], B3),
+                3, vic3, 80.0, "levels"))
+    F3 = frame_look(eye, [.43, .61, .17, 0], [0, 1, 0], B3)
+    out.append(("3D snowflake, depth", zoom_in(eye, F3, 3, snow3, 40), F3, 3, snow3, 240.0, "axes"))
+    B = slice_basis([1, 2, 3, 4])[:, :3]
+    eye = c + B @ np.array([1.5, 1.1, -1.9])
+    F3 = frame_look(eye, c + B @ np.array([.11, .07, 0]), [0, 1, 0], B)
+    out.append(("4D corners removed, oblique, depth", zoom_in(eye, F3, 4, sal4, 30), F3, 4, sal4, 240.0, "sponge"))
     return out
 
 

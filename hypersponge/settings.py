@@ -31,6 +31,8 @@ class Settings:
     ui_scale: float = 0.0               # 0 = follow the system's display scaling
     # look (render.styles.StyleSettings)
     style: dict = field(default_factory=dict)
+    # shape per mode: {"2d": {"m": 2, "max_level": null, "keep": "0101..." or null}, ...}
+    shapes: dict = field(default_factory=dict)
     # 3D and 4D view
     fov: float = 50.0
     view_range: float = 40.0
@@ -66,6 +68,7 @@ class Settings:
         self.view_range = min(300.0, max(10.0, self.view_range))
         self.pad_speed = min(4.0, max(0.25, self.pad_speed))
         self.pad_deadzone = min(0.4, max(0.05, self.pad_deadzone))
+        self.shapes = {k: v for k, v in self.shapes.items() if k in ("2d", "3d", "4d") and isinstance(v, dict)}
         return self
 
 

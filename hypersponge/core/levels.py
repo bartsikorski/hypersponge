@@ -12,6 +12,7 @@ from math import floor, log
 
 import numpy as np
 
+from .mask import Mask, depth_np
 from .position import Pos
 
 BIG = 1.0e30          # "infinitely far" in local units (float32 safe)
@@ -38,7 +39,7 @@ class Table:
     box_lo: np.ndarray        # (4,)      camera-relative faces of the outer cube
     box_hi: np.ndarray        # (4,)
     off: np.ndarray           # (4,)      1.0 for a switched-off axis
-    m: int = 2
+    m: int | Mask = 2         # the rule's m, or the mask of kept pieces (design 26)
     de_cam: float = 0.0       # distance estimate at the camera over all levels (local units)
     dropped: int = 0          # rows dropped by the 64-row cap
     covered: int = 0          # 2D: level of the hole that contains the whole view (0 = none)
@@ -106,8 +107,11 @@ def level_table(pos: Pos, n: int, m: int, max_level: int | None = None, far: flo
                 near[i, nz[-1]] = True                    # just above a wall of this level
             if n2.size:
                 near[i, n2[-1]] = True                    # just below one
-        count = ((dig == 1) | near).sum(axis=0)
-        cand = [int(j) + 1 for j in np.flatnonzero(count[:ncoarse] >= m)]
+        if isinstance(m, Mask):
+            cand = _mask_candidates(m, dig, ncoarse)
+        else:
+            count = ((dig == 1) | near).sum(axis=0)
+            cand = [int(j) + 1 for j in np.flatnonzero(count[:ncoarse] >= m)]
 
     def coarse_row(k, src, i_lo, i_hi):
         p = 3 ** (E - k)                                  # slab width in local units, an integer
@@ -151,13 +155,18 @@ def level_table(pos: Pos, n: int, m: int, max_level: int | None = None, far: flo
     keep = []
     covered = 0
     for (k, w, lo, hi) in levels():
-        a = np.sort(np.maximum(lo, -hi)[:n])
-        de_cam = max(de_cam, -a[m - 1])                    # distance camera -> out of R_k
+        if isinstance(m, Mask):
+            inside, to_r = _mask_camera(m, lo, hi, w)
+        else:
+            a = np.sort(np.maximum(lo, -hi)[:n])
+            inside = -a[m - 1]                             # distance camera -> out of R_k
+            to_r = float(np.sqrt(np.sum(np.maximum(a[:m], 0.0) ** 2)))     # distance camera -> R_k
+        de_cam = max(de_cam, inside)
         if w < fine_min:
             continue
-        if float(np.sqrt(np.sum(np.maximum(a[:m], 0.0) ** 2))) < far:      # distance camera -> R_k
+        if to_r < far:
             keep.append((k, w, lo, hi))
-        if cover and -a[m - 1] >= far:
+        if cover and inside >= far:
             covered = k
             break
     dropped = max(0, len(keep) - MAXLEV)
@@ -169,6 +178,54 @@ def level_table(pos: Pos, n: int, m: int, max_level: int | None = None, far: flo
     return Table(np.array([r[2] for r in keep]), np.array([r[3] for r in keep]),
                  np.array([r[1] for r in keep]), np.array([r[0] for r in keep]),
                  box_lo, box_hi, off, m, de_cam, dropped, covered)
+
+
+def _mask_candidates(mask: Mask, dig: np.ndarray, ncoarse: int) -> list:
+    """Coarse levels (from the digits alone) whose removed cells may be near the camera: its own
+    cell at that level, or a neighbour across a wall it may be close to (every later digit 0 on
+    that axis: the lower wall; every later digit 2: the upper wall)."""
+    n, L = dig.shape
+    opt = np.zeros((n, L, 3), dtype=bool)
+    cols = np.arange(L)
+    for i in range(n):
+        opt[i, cols, dig[i]] = True
+        nz = np.flatnonzero(dig[i] != 0)
+        n2 = np.flatnonzero(dig[i] != 2)
+        first_lo = nz[-1] if nz.size else 0              # from here on every later digit is 0
+        first_hi = n2[-1] if n2.size else 0
+        lo_cols = cols[cols >= first_lo]
+        hi_cols = cols[cols >= first_hi]
+        opt[i, lo_cols, (dig[i, lo_cols] + 2) % 3] = True
+        opt[i, hi_cols, (dig[i, hi_cols] + 1) % 3] = True
+    combos = mask.combos                                   # (3^n, n) digit vectors
+    removed = ~np.array(mask.kept, dtype=bool)
+    ok = np.ones((L, len(combos)), dtype=bool)
+    for i in range(n):
+        ok &= opt[i][:, combos[:, i]]
+    hit = (ok & removed[None, :]).any(axis=1)
+    return [int(j) + 1 for j in np.flatnonzero(hit[:ncoarse])]
+
+
+def _mask_camera(mask: Mask, lo, hi, w: float):
+    """Mask rule at the camera (q = 0) for one row: (depth inside R_k, or -BIG in a kept cell;
+    a lower bound of the distance from the camera to R_k)."""
+    n = mask.n
+    if w > 0.5 * BIG:
+        return -BIG, BIG
+    x = -np.asarray(lo[:n], dtype=np.float64)             # camera within its period, the middle third at [0, w)
+    d = (x >= 0).astype(int) + (x >= w)
+    inside = float(depth_np(mask, d[None, :], x[None, :], w)[0])
+    if inside > 0.0:
+        return inside, 0.0
+    # neighbours: offset -1, 0, +1 cells per axis; distance to such a cell per axis
+    off = mask.offsets                                     # (3^n, n)
+    nd = (d[None, :] + off) % 3
+    gap = np.where(off < 0, x - (d - 1) * w, np.where(off > 0, d * w - x, 0.0))
+    dist = np.sqrt(np.sum(np.maximum(gap, 0.0) ** 2, axis=1))
+    removed = ~np.array(mask.kept, dtype=bool)[(nd * mask.powers).sum(axis=1)]
+    # removed cells further out are at least w away (the camera's cell is the middle of the 3)
+    to_r = min(float(dist[removed].min()), w) if removed.any() else w
+    return inside, to_r
 
 
 def normalize(pos: Pos, n: int, m: int, max_level: int | None = None) -> float:
