@@ -302,15 +302,16 @@ def test_mask_fuzz_never_enters_solid(n, name, dive):
 
 
 # ---- the simplex family, base 2 (design 27) ---------------------------------------------------------
-@pytest.mark.parametrize("n,m,dive", [(3, 2, 60), (3, 3, 40), (4, 2, 40), (4, 3, 30)])
-def test_base2_fuzz_never_enters_solid(n, m, dive):
-    """Every control on the tetrahedron, the pentatope and the halving rules; the eye is checked
-    against the exact digit rule in base 2."""
+@pytest.mark.parametrize("n,m,dive,regular", [(3, 2, 60, False), (3, 3, 40, False), (4, 2, 40, False),
+                                               (4, 3, 30, False), (3, 2, 60, True), (4, 2, 40, True)])
+def test_base2_fuzz_never_enters_solid(n, m, dive, regular):
+    """Every control on the tetrahedron, the pentatope and the halving rules, in corner and in
+    regular form (design 28); the eye is checked against the exact digit rule in base 2."""
     from fractions import Fraction
 
     from hypersponge.core.sdf import removal_level
-    rule = Rule(n, m, base=2)
-    rnd = random.Random(n * 100 + m + dive)
+    rule = Rule(n, m, base=2, regular=regular)
+    rnd = random.Random(n * 100 + m + dive + regular)
     rng = np.random.default_rng(dive + m)
     cam = CameraND(rule, 640, 400)
     for _ in range(dive):
@@ -369,3 +370,44 @@ def test_base_change_resets_the_view():
     cam.set_rule(Rule(3, 3, base=2))                     # same base: the view stays
     cam.set_rule(Rule(3, 2))
     assert cam.pos.b == 3 and cam.depth == 0
+
+
+# ---- the regular form of the simplices (design 28) ------------------------------------------------
+def test_regular_form_moves_in_the_world_and_keeps_positions_in_corner_coordinates():
+    from hypersponge.core.frame import shape_map
+    from hypersponge.core.sdf import removal_row
+    cam = CameraND(Rule(3, 2, base=2, regular=True), 640, 400)
+    M, T = shape_map(3, True)
+    assert np.allclose(cam.M, M) and np.allclose(cam.eye_world(), M @ cam.pos.to_floats() + T)
+    to_c = cam.c - cam.eye_world()                                     # Reset looks at the centroid
+    assert np.allclose(cam.F[:, 2], to_c / np.linalg.norm(to_c)) and cam.overview()
+    assert np.allclose(cam.Fx, np.linalg.inv(M) @ cam.F)
+    e0 = cam.eye_world()
+    u = np.array([0.6, -0.48, 0.64, 0.0])
+    step = cam.translate(u, 0.05)
+    assert step == pytest.approx(0.05) and np.allclose(cam.eye_world() - e0, u * 0.05, atol=1e-12)
+    # the free distance is a world distance: no kept point on the ray before it
+    rng = np.random.default_rng(4)
+    hits = 0
+    for _ in range(40):
+        d = cam.F[:, :3] @ cam.cursor_dir(rng.uniform(-90, 90, 2))
+        t, hit = cam.free(d)
+        hits += hit
+        s = np.linspace(0.0, 0.98 * t, 400)
+        q = (s[:, None] * (cam.Mi @ d)[None, :])
+        assert (removal_row(q, cam.table, 1e-3, np.float64) != -1).all()
+    assert hits >= 5
+
+
+def test_regular_form_switch_resets_and_has_its_own_presets():
+    cam = CameraND(Rule(4, 2, base=2), 640, 400)
+    for _ in range(30):
+        cam.wheel(1, (0.0, 0.0, 1.0))
+    assert cam.depth > 0 and "corner" in cam.presets
+    cam.set_rule(Rule(4, 2, base=2, regular=True))
+    assert cam.depth == 0 and cam.regular and "facet" in cam.presets and cam.preset_name == "diagonal"
+    cam.preset("facet")
+    assert cam.overview() and cam.de > 0 and abs(cam.h()) <= cam.offset_range()
+    cam.set_rule(Rule(4, 3, base=2, regular=True))                     # m = 3 has no regular form
+    assert not cam.regular and not cam.rule.regular and cam.preset_name in cam.presets
+    assert np.array_equal(cam.Fx, cam.F)

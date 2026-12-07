@@ -1,7 +1,8 @@
 """The fractal families: the unit cube [0,1]^n with every point removed whose coordinates have
 digit 1 at the same level on at least m axes (design section 2).  In base 3 (the sponge family)
 digit 1 is the middle third; in base 2 (the simplex family, section 27) it is the upper half, and
-m = 2 gives the Sierpinski triangle, tetrahedron and pentatope in their corner form."""
+m = 2 gives the Sierpinski triangle, tetrahedron and pentatope in their corner form.  Their regular
+form (section 28) is the same set seen through a fixed linear map."""
 from __future__ import annotations
 
 import math
@@ -40,6 +41,7 @@ class Rule:
     max_level: int | None = None    # None = unlimited
     mask: tuple | None = None       # kept pieces (design 26); None = the m rule
     base: int = 3                   # 3: sponge family; 2: simplex family (design 27)
+    regular: bool = False           # the simplices (base 2, m = 2) shown regular (design 28)
 
     def __post_init__(self):
         if self.n not in (2, 3, 4):
@@ -62,6 +64,14 @@ class Rule:
                     kept = None
                     break
             object.__setattr__(self, "mask", kept)
+        if self.regular and not self.simplex:            # only a simplex has a regular form
+            object.__setattr__(self, "regular", False)
+        object.__setattr__(self, "regular", bool(self.regular))
+
+    @property
+    def simplex(self) -> bool:
+        """The corner simplices: base 2 with m = 2 (the triangle, tetrahedron, pentatope)."""
+        return self.base == 2 and self.m == 2 and self.mask is None
 
     @property
     def cut(self):
@@ -82,7 +92,8 @@ class Rule:
 
     def name(self) -> str:
         if self.base == 2:
-            return NAMES_2[(self.n, self.m)]
+            corner = self.simplex and not self.regular
+            return NAMES_2[(self.n, self.m)] + (", corner form" if corner else "")
         if self.mask is None:
             return NAMES[(self.n, self.m)]
         return masks.known_name(self.n, self.mask) or "Custom shape"
@@ -99,7 +110,7 @@ def kept_cells(n: int, m: int, base: int = 3) -> int:
 
 # ---- saving and naming shapes ---------------------------------------------------------------------
 def to_dict(rule: Rule) -> dict:
-    return {"m": rule.m, "max_level": rule.max_level, "base": rule.base,
+    return {"m": rule.m, "max_level": rule.max_level, "base": rule.base, "regular": rule.regular,
             "keep": None if rule.mask is None else "".join(str(k) for k in rule.mask)}
 
 
@@ -112,27 +123,31 @@ def from_dict(n: int, d: dict) -> Rule:
         keep = d.get("keep")
         mask = None if keep is None else tuple(int(c) for c in str(keep))
         base = int(d.get("base", 3))
-        return Rule(n, min(max(m, 1 if base == 3 else 2), n), lv, mask, base)
+        return Rule(n, min(max(m, 1 if base == 3 else 2), n), lv, mask, base, bool(d.get("regular", False)))
     except (ValueError, TypeError, AttributeError):
         return Rule(n, 2)
 
 
 def shape_choices(n: int) -> list:
-    """(label, {"m", "mask", "base"}) for the panel's shape list: the m rules, the presets of
-    kept pieces that differ from them and from each other, then the simplex family."""
-    out = [(NAMES[(n, m)] + f" (m = {m})", {"m": m, "mask": None, "base": 3}) for m in range(1, n + 1)]
+    """(label, {"m", "mask", "base", "regular"}) for the panel's shape list: the m rules, the presets
+    of kept pieces that differ from them and from each other, then the simplex in its regular and
+    its corner form."""
+    out = [(NAMES[(n, m)] + f" (m = {m})", {"m": m, "mask": None, "base": 3, "regular": False})
+           for m in range(1, n + 1)]
     seen = {masks.from_m(n, m) for m in range(1, n + 1)}
     for name in masks.SHAPES:
         k = masks.preset(name, n)
         if k in seen:
             continue
         seen.add(k)
-        out.append((masks.known_name(n, k), {"m": 2, "mask": k, "base": 3}))
-    out.append((NAMES_2[(n, 2)], {"m": 2, "mask": None, "base": 2}))
+        out.append((masks.known_name(n, k), {"m": 2, "mask": k, "base": 3, "regular": False}))
+    out.append((NAMES_2[(n, 2)], {"m": 2, "mask": None, "base": 2, "regular": True}))
+    out.append((NAMES_2[(n, 2)] + ", corner form", {"m": 2, "mask": None, "base": 2, "regular": False}))
     return out
 
 
 def matches(rule: Rule, choice: dict) -> bool:
     """Is the rule this shape-list entry (ignoring the max level)?"""
     return (rule.base == choice["base"] and rule.mask == choice["mask"]
-            and (choice["mask"] is not None or rule.m == choice["m"]))
+            and (choice["mask"] is not None or rule.m == choice["m"])
+            and rule.regular == choice.get("regular", False))

@@ -90,14 +90,15 @@ def test_shape_choices():
         ch = rule_io.shape_choices(n)
         assert [c[1]["m"] for c in ch[:n]] == list(range(1, n + 1))
         assert all(c[1]["mask"] is None and c[1]["base"] == 3 for c in ch[:n])
-        kept = [c[1]["mask"] for c in ch[n:-1]]
+        kept = [c[1]["mask"] for c in ch[n:-2]]
         assert len(set(kept)) == len(kept) and all(k is not None for k in kept)
-        assert ch[-1][1] == {"m": 2, "mask": None, "base": 2}
+        assert ch[-2][1] == {"m": 2, "mask": None, "base": 2, "regular": True}       # the simplex, regular
+        assert ch[-1][1] == {"m": 2, "mask": None, "base": 2, "regular": False}      # ... and in corner form
         for label, choice in ch:
-            r = Rule(n, choice["m"], 5, choice["mask"], choice["base"])
+            r = Rule(n, choice["m"], 5, choice["mask"], choice["base"], choice["regular"])
             assert [rule_io.matches(r, c) for _, c in ch].count(True) == 1, label
-    # 2D: the 2 m rules, 3 kept-piece shapes (corners removed is the Vicsek cross), the triangle
-    assert len(rule_io.shape_choices(2)) == 2 + 3 + 1
+    # 2D: the 2 m rules, 3 kept-piece shapes (corners removed is the Vicsek cross), the triangle twice
+    assert len(rule_io.shape_choices(2)) == 2 + 3 + 2
 
 
 def test_settings_keep_shapes(tmp_path, monkeypatch):

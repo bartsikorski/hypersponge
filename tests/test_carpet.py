@@ -43,13 +43,17 @@ CASES = [
     ("triangle at (1/3,1/3), depth 2^-60", place((1 / 3, 1 / 3), 60, (0.21, -0.13), b=2), 1.6, "b2", None),
     ("triangle, depth 2^-400, off centre", place((0.2, 0.4), 400, (0.37, -0.21), b=2), 2.9, "b2", None),
     ("triangle on the edge of the big hole", place((0.5, 0.75), 70, (0.1, 0.2), b=2), 1.2, "b2", None),
+    # the regular form (design 28): screen offsets go through M^-1 to the corner coordinates
+    ("regular triangle, whole", place((0.25, 0.5), b=2), 1.6, "b2r", None),
+    ("regular triangle, depth 2^-90, off centre", place((0.3, 0.2), 90, (0.27, -0.11), b=2), 1.5, "b2r", None),
+    ("regular triangle, level cap 4", place((0.2, 0.3), b=2), 0.7, "b2r", 4),
 ]
 
 
 @pytest.mark.parametrize("name,pos,height,m,max_level", CASES, ids=[c[0] for c in CASES])
 def test_carpet_shader(renderer, name, pos, height, m, max_level):
-    if m == "b2":
-        rule = Rule(2, 2, max_level, base=2)
+    if m in ("b2", "b2r"):
+        rule = Rule(2, 2, max_level, base=2, regular=m == "b2r")
     else:
         rule = Rule(2, m, max_level) if isinstance(m, int) else Rule(2, 2, max_level, mask=m)
     m = rule.cut
@@ -63,6 +67,8 @@ def test_carpet_shader(renderer, name, pos, height, m, max_level):
     q = np.zeros((H * W, 4), np.float32)
     q[:, 0] = ((xs + 0.5 - W / 2).astype(np.float32) * np.float32(pixel)).reshape(-1)
     q[:, 1] = ((ys + 0.5 - H / 2).astype(np.float32) * np.float32(pixel)).reshape(-1)
+    if rule.regular:
+        q[:, :2] = q[:, :2] @ cam.Mi[:2, :2].T.astype(np.float32)
     tb = cam.table
     r = removal_row(q, tb, np.float32(pixel / 3))
     assert (g == r).mean() > 0.999, (g == r).mean()
@@ -89,3 +95,25 @@ def test_info_shader_check(ctx):
     from hypersponge.cli import shader_check
     for name, ok, detail in shader_check(ctx):
         assert ok, (name, detail)
+
+
+def test_triangle_colours_holes_by_their_triangle_and_hides_the_outside(renderer):
+    """design 28.6: outside the big triangle is background, and a middle triangle is one colour"""
+    from hypersponge.render.renderer import render_still
+    from hypersponge.render.styles import StyleSettings
+    for regular in (True, False):
+        cam = Camera2D(Rule(2, 2, base=2, regular=regular), W, H)
+        img = render_still(cam, StyleSettings(), samples=1, renderer=renderer).astype(float)
+        c = cam.center_world()
+        r3 = np.sqrt(3.0)
+
+        def at(x, y):                                            # corner coordinates -> pixel colour
+            wx, wy = (cam.M[:2, :2] @ np.array([x, y]) + cam.T[:2] - c) / (cam.world_height() / H)
+            return img[int(H / 2 - wy), int(W / 2 + wx)]
+        bg = img[1, 1]
+        assert np.abs(at(0.6, 0.6) - bg).max() <= 2                  # outside the big triangle
+        mid = at(0.3, 0.3)                                            # the big middle triangle ...
+        assert np.abs(mid - bg).max() > 20
+        for p in ((0.45, 0.1), (0.1, 0.45), (0.26, 0.26), (0.3, 0.45)):  # ... is one colour
+            assert np.abs(at(*p) - mid).max() <= 3, (regular, p, at(*p), mid)
+        assert r3 > 1

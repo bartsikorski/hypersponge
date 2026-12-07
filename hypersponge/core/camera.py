@@ -10,9 +10,9 @@ import math
 
 import numpy as np
 
-from .frame import (LEASH, START, START_2, START_PRESET, givens, look_frame, orthonormalize, presets, shape_centre,
-                    shape_vertices, slice_basis)
-from .levels import Pos, level_table, normalize, normalize_2d
+from .frame import (LEASH, START, START_2, START_PRESET, START_R, givens, look_frame, orthonormalize, presets,
+                    shape_centre, shape_map, shape_vertices, slice_basis)
+from .levels import BIG, Pos, _f, level_table, normalize, normalize_2d
 from .rule import Rule
 from .sdf import free_distance, removal_row, table_rows
 
@@ -46,6 +46,7 @@ class Camera2D:
     def __init__(self, rule: Rule | None = None, width: int = 1280, height: int = 720):
         self.rule = rule or Rule(2, 2)
         self.W, self.H = int(width), int(height)
+        self._shape()
         self.reset()
 
     # ---- state -------------------------------------------------------------------------------
@@ -54,13 +55,32 @@ class Camera2D:
         """The base as a float: 3 for the sponge family, 2 for the simplex family."""
         return float(self.rule.base)
 
+    def _shape(self) -> None:
+        """The map from the corner coordinates of pos to the world (design 28): the regular
+        triangle, or the identity."""
+        self.regular = self.rule.regular
+        self.M, self.T = shape_map(2, self.regular)
+        self.Mi = np.linalg.inv(self.M)
+        self.stretch = float(np.linalg.norm(self.M[:2, :2], 2))        # sqrt(3) for the regular triangle
+        V = shape_vertices(2, self.rule.simplex, self.regular)[:, :2]
+        self.home = 0.5 * (V.min(axis=0) + V.max(axis=0))           # Reset: the shape's box, centred
+        self.home_height = START_HEIGHT * float(np.ptp(V[:, 1]))
+
+    def _local(self, q) -> np.ndarray:
+        """A world offset (4-vector, local units) in the corner coordinates of pos."""
+        q = np.asarray(q, dtype=np.float64)
+        return self.Mi @ q if self.regular else q
+
     def reset(self) -> None:
-        self.set_view((0.5, 0.5), START_HEIGHT)
+        self.set_view(self.home, self.home_height)
 
     def set_view(self, center, height: float) -> None:
         """Centre in world coordinates and view height in world units.  The centre's floats are
         kept exactly, at any depth."""
-        self.pos = Pos.from_floats([center[0], center[1], 0.0, 0.0], 0, self.rule.base)
+        x = np.array([center[0], center[1], 0.0, 0.0], dtype=np.float64)
+        if self.regular:
+            x = self.Mi @ (x - self.T)
+        self.pos = Pos.from_floats(x, 0, self.rule.base)
         self.height = float(height)
         self.refresh()
 
@@ -69,7 +89,8 @@ class Camera2D:
             raise ValueError("Camera2D needs a 2D rule")
         old = self.rule
         self.rule = rule
-        if rule.base != old.base:                 # positions are kept in the rule's base: start over
+        if rule.base != old.base or rule.regular != old.regular:     # another base or map: start over
+            self._shape()
             self.reset()
             return
         self.refresh()
@@ -97,7 +118,14 @@ class Camera2D:
         return self.height * self.B ** -self.pos.E
 
     def center_world(self) -> np.ndarray:
-        return self.pos.to_floats()[:2]
+        x = self.pos.to_floats()
+        return (self.M @ x + self.T)[:2] if self.regular else x[:2]
+
+    def edge(self) -> float:
+        """The triangle's long side x + y = 1 (corner coordinates) as q_x + q_y = edge, local units
+        from the centre, exact near the side (design 28.6)."""
+        k = self.rule.base ** self.pos.E - self.pos.O[0] - self.pos.O[1]
+        return min(max(_f(k), -BIG), BIG) - float(self.pos.f[0]) - float(self.pos.f[1])
 
     def refresh(self) -> None:
         """Clamp the centre to the unit square, choose the unit, build the table."""
@@ -116,7 +144,7 @@ class Camera2D:
         """The level table for the current unit, without choosing the unit again."""
         diag = float(np.hypot(self.W, self.H)) * self.pixel
         self.table = level_table(self.pos, 2, self.rule.cut, self.rule.max_level, far=0.55 * diag,
-                                 fine_min=min(self.cut, CUT) * self.pixel, cover=True)
+                                 fine_min=min(self.cut, CUT) * self.pixel / self.stretch, cover=True)
 
     def key(self):
         """Everything that changes the picture."""
@@ -131,7 +159,7 @@ class Camera2D:
         k = 0.8 ** notches
         if self.pos.E == 0:
             k = min(k, MAX_HEIGHT / self.height)          # zoom-out limit
-        q = np.array([cursor[0], cursor[1], 0.0, 0.0]) * self.pixel
+        q = self.cursor_local(cursor)
         if notches > 0:
             self.pos.move(self.anchor_shift(q))
         self.pos.move(q * (1.0 - k))
@@ -140,11 +168,13 @@ class Camera2D:
 
     def anchor_shift(self, q) -> np.ndarray:
         """Zoom anchor rule (design 15.1): a shift of at most a quarter of the finest drawn cell
-        after which the point at q (local units from the centre) has no digit 1 below the finest
-        drawn level.  Zooming in on material that is visible therefore never ends in a hole that
+        after which the point at q (local units from the centre, corner coordinates) has no digit 1
+        below the finest drawn level.  Zooming in on material that is visible therefore never ends in a hole that
         was too small to see."""
-        j = math.floor(math.log(1.0 / (self.cut * self.pixel), self.B) + 1e-9)
-        s = self.B ** -j                                     # finest drawn slab width, local units
+        # finest drawn slab width s, local units; in the regular form (design 28) a cell is up to
+        # `stretch` times wider on screen, so the anchor works one level finer where that matters
+        j = math.floor(math.log(self.stretch / (self.cut * self.pixel), self.B) + 1e-9)
+        s = self.B ** -j
         d = np.zeros(4)
         if self.rule.base == 2:
             # the triangle (design 27.4): the cell's diagonal u + v = 1 is kept at every level below,
@@ -177,22 +207,22 @@ class Camera2D:
     def _cell_kept(self, c, s: float) -> bool:
         """Is the drawn cell c (index at width s, from the camera's level-E cell) kept?"""
         q = np.array([[(c[0] + 0.5) * s - self.pos.f[0], (c[1] + 0.5) * s - self.pos.f[1], 0.0, 0.0]])
-        return int(removal_row(q, self.table, self.cut * self.pixel, dtype=np.float64)[0]) == -1
+        return int(removal_row(q, self.table, min(self.cut * self.pixel, s), dtype=np.float64)[0]) == -1
 
     def pan(self, dx: float, dy_up: float) -> None:
         """Drag: the picture follows the mouse."""
-        self.pos.move(np.array([-dx, -dy_up, 0.0, 0.0]) * self.pixel)
+        self.pos.move(self._local(np.array([-dx, -dy_up, 0.0, 0.0]) * self.pixel))
         self.refresh()
 
     def fly(self, vx: float, vy: float, dt: float, fast: bool = False) -> None:
         """Keys: one view height per second, 4 times faster with Shift."""
         s = self.height * dt * (4.0 if fast else 1.0)
-        self.pos.move(np.array([vx, vy, 0.0, 0.0]) * s)
+        self.pos.move(self._local(np.array([vx, vy, 0.0, 0.0]) * s))
         self.refresh()
 
     def cursor_local(self, cursor) -> np.ndarray:
-        """Camera-relative point under a cursor offset, local units (4-vector)."""
-        return np.array([cursor[0], cursor[1], 0.0, 0.0]) * self.pixel
+        """Camera-relative point under a cursor offset, local units, corner coordinates (4-vector)."""
+        return self._local(np.array([cursor[0], cursor[1], 0.0, 0.0]) * self.pixel)
 
 
 FOV = 50.0                # default vertical field of view, degrees (panel: 30 to 90)
@@ -235,9 +265,15 @@ class CameraND:
 
     # ---- state -------------------------------------------------------------------------------
     def _shape(self) -> None:
-        """Centre, radius and start slice of the rule's shape: the cube, or the corner simplex."""
-        self.c = shape_centre(self.n, self.simplex)
-        self.V = shape_vertices(self.n, self.simplex)
+        """Map, centre, radius and start slice of the rule's shape: the cube, or the simplex in
+        corner or regular form.  pos stays in corner coordinates x; the frame, the eye, the
+        centre and every direction are in the world, y = M x + T (design 28)."""
+        self.regular = self.rule.regular
+        self.M, self.T = shape_map(self.n, self.regular)
+        self.Mi = np.linalg.inv(self.M)
+        self.cx = shape_centre(self.n, self.simplex)                       # corner coordinates
+        self.c = shape_centre(self.n, self.simplex, self.regular)
+        self.V = shape_vertices(self.n, self.simplex, self.regular)
         self.R = float(np.linalg.norm(self.V - self.c, axis=1).max())     # sqrt(n) / 2 for the cube
         if self.n == 4:
             if self.preset_name not in self.presets:
@@ -248,25 +284,39 @@ class CameraND:
 
     @property
     def simplex(self) -> bool:
-        """The corner simplices (base 2, m = 2, design 27.9) have their own centre, start view and
-        4D slices; the halving rules (m > 2) fill most of the cube and keep the cube's."""
-        return self.rule.base == 2 and self.rule.m == 2
+        """The simplices (base 2, m = 2, design 27.9) have their own centre, start view and 4D
+        slices; the halving rules (m > 2) fill most of the cube and keep the cube's."""
+        return self.rule.simplex
 
     @property
     def presets(self) -> dict:
         """The 4D preset slices of this rule's shape."""
-        return presets(self.simplex)
+        return presets(self.simplex, self.regular)
+
+    @property
+    def Fx(self) -> np.ndarray:
+        """The frame in corner coordinates, M^-1 F: camera rays for the level table.  Its columns
+        are not unit vectors in the regular form; a ray's parameter is still the world distance."""
+        return self.Mi @ self.F if self.regular else self.F
+
+    def _move(self, d) -> None:
+        """Move the eye by a world offset d (local units)."""
+        d = np.asarray(d, dtype=np.float64)
+        self.pos.move(self.Mi @ d if self.regular else d)
 
     def reset(self) -> None:
         """Overview start: the eye at START (slice coordinates) from the slice's centre point,
         looking at it.  In 3D the slice basis is the identity; in 4D it is the last preset."""
         ana, h = self.start[:2]
         B = slice_basis(ana)
-        eye0 = np.asarray(self.start[2] if len(self.start) > 2 else START_2 if self.simplex else START)
+        eye0 = np.asarray(self.start[2] if len(self.start) > 2 else
+                          (START_R if self.regular else START_2) if self.simplex else START)
         self.F = look_frame(B, eye0)
         eye = self.c + h * B[:, 3] + B[:, :3] @ eye0
         if self.n == 3:
             eye[3] = 0.0
+        if self.regular:
+            eye = self.Mi @ (eye - self.T)
         self.pos = Pos.from_floats(eye, 0, self.rule.base)
         self.log_sigma = 0.0
         self._good = None
@@ -295,7 +345,7 @@ class CameraND:
         old, was = self.rule, self.simplex
         self.rule = rule
         self._good = None
-        if rule.base != old.base:                 # positions are kept in the rule's base: start over
+        if rule.base != old.base or rule.regular != old.regular:     # another base or map: start over
             self._shape()
             self.reset()
             return
@@ -333,7 +383,8 @@ class CameraND:
         return self.B ** (self.log_sigma + self.pos.E)
 
     def eye_world(self) -> np.ndarray:
-        return self.pos.to_floats()
+        x = self.pos.to_floats()
+        return self.M @ x + self.T if self.regular else x
 
     def rel(self) -> np.ndarray:
         """Eye offset from the centre in camera-frame coordinates (world units)."""
@@ -358,8 +409,8 @@ class CameraND:
         b = min(max((self.rho() - 0.8 * self.R) / (0.25 * self.R), 0.0), 1.0)
         if b == 0.0:
             return (0.0, self.sigma)
-        unit = self.B ** self.pos.E
-        return (b * (self.c[3] - self.eye_world()[3]) * unit, (1.0 - b) * self.sigma + b * unit)
+        unit = self.B ** self.pos.E              # the shader's w is that of the corner coordinates
+        return (b * (self.cx[3] - self.pos.to_floats()[3]) * unit, (1.0 - b) * self.sigma + b * unit)
 
     def refresh(self) -> None:
         """Unit choice and level table after any change of position (design 15.2).  If the eye
@@ -385,7 +436,10 @@ class CameraND:
         return (self.mode, self.F.tobytes(), self.far, self.pix, self.W, self.H, self.rule, self.table.key())
 
     def free(self, u):
-        return free_distance(self.rows, [float(v) for v in u], self.pix, self.far)
+        """Free distance along the world unit direction u (local units) and whether it hits."""
+        u = np.asarray(u, dtype=np.float64)
+        return free_distance(self.rows, [float(v) for v in (self.Mi @ u if self.regular else u)], self.pix,
+                             self.far)
 
     def cursor_dir(self, cursor) -> np.ndarray:
         """Camera-space unit direction of the ray under a cursor offset (pixels, y up)."""
@@ -423,7 +477,7 @@ class CameraND:
         if np.linalg.norm(d1) > LEASH and np.linalg.norm(d1) > np.linalg.norm(d0):
             return 0.0
         if step > 0.0:
-            self.pos.move(u * step)
+            self._move(u * step)
             self.refresh()
         return step
 
@@ -433,7 +487,7 @@ class CameraND:
         Fn = self.F @ givens(i, j, angle)
         if self.overview():
             y = self.rel()
-            self.pos.move((Fn - self.F) @ y * self.B ** self.pos.E)
+            self._move((Fn - self.F) @ y * self.B ** self.pos.E)
             self.F = orthonormalize(Fn)
             self.refresh()
             self.keep_slice_on_cube()
@@ -458,7 +512,7 @@ class CameraND:
         if self.n != 4 or not self.overview():
             return
         h = min(max(h, -self.offset_range()), self.offset_range())
-        self.pos.move(self.F[:, 3] * (h - self.h()) * self.B ** self.pos.E)
+        self._move(self.F[:, 3] * (h - self.h()) * self.B ** self.pos.E)
         self.refresh()
 
     def rotate_object(self, i: int, j: int, angle: float) -> None:
@@ -466,7 +520,7 @@ class CameraND:
         G = givens(i, j, angle)
         if self.overview():
             d = self.eye_world() - self.c
-            self.pos.move((G @ d - d) * self.B ** self.pos.E)
+            self._move((G @ d - d) * self.B ** self.pos.E)
             self.F = orthonormalize(G @ self.F)
             self.refresh()
             self.keep_slice_on_cube()
@@ -575,7 +629,7 @@ class CameraND:
             d0 = self.eye_world() - self.c
             if np.linalg.norm(d0 + d * self.B ** -self.pos.E) > max(LEASH, np.linalg.norm(d0)):
                 return False
-            self.pos.move(d)
+            self._move(d)
         self.F = orthonormalize(self.F @ givens(i, j, f * angle))
         self.refresh()
         return f >= 1.0

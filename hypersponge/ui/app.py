@@ -189,9 +189,11 @@ class App:
     def rule(self) -> Rule:
         return self.camera.rule
 
-    def set_rule(self, m: int | None = None, max_level="keep", mask="keep", base="keep") -> None:
+    def set_rule(self, m: int | None = None, max_level="keep", mask="keep", base="keep", regular="keep") -> None:
         """Change the shape: m (back to the m rule), the max level, the kept pieces (a tuple of
-        3^n 0/1 values, design 26) or the family (base 3 sponges, base 2 simplices, design 27)."""
+        3^n 0/1 values, design 26), the family (base 3 sponges, base 2 simplices, design 27) or the
+        simplex's form (regular or corner, design 28).  A simplex keeps its form; one that comes
+        from another shape starts regular."""
         r = self.rule
         if m is not None and mask == "keep":
             mask = None
@@ -204,7 +206,8 @@ class App:
         m_new = r.m if m is None else int(m)
         if b == 2:
             m_new = max(m_new, 2)
-        new = Rule(r.n, m_new, r.max_level if max_level == "keep" else max_level, mk, b)
+        reg = (r.regular if r.simplex else True) if regular == "keep" else bool(regular)
+        new = Rule(r.n, m_new, r.max_level if max_level == "keep" else max_level, mk, b, reg)
         if new != r:
             self.camera.set_rule(new)
             self.sigma_moving = self.camera.mode != "2d"

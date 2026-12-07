@@ -1452,3 +1452,55 @@ The diagonal slice is regular because the coordinates have no binary digit in co
 - `test_levels.py`: within `far` of the camera the pruned base-2 table removes exactly the exact rule's points (cameras next to dyadic walls included), and a deep dyadic camera builds its table fast. `test_shader.py`: four base-2 marcher scenes (overview and dives to copy corners, where many levels meet) against numpy. `test_carpet.py`: five triangle cases. `test_camera.py`, `test_camera2d.py`: the controls in base 2, the wheel aimed at a deep corner, the anchor, and a family change resetting the view.
 - `test_camera2d.py` also starts the zoom on the wall of the level-1 hole (x = 1/2) and checks that 60 notches never end in a hole. The scripted session's cursor helper asks for material a twentieth of a pixel away on each axis, so it never picks a point on the wall between two holes.
 - Scripted session: the tetrahedron, a dive into it, the halving rule, the triangle and a deep triangle zoom, the pentatope and a dive, and back to the sponges.
+
+## 28. The simplex family, regular form (7 December 2026)
+
+Second half of the stage 4 simplex item ("Corner first, regular later"): the Sierpinski triangle, tetrahedron and pentatope drawn regular, with every edge the same length. The corner form of section 27 stays in the shape list.
+
+![The regular simplices in 0.8.0: the tetrahedron, a dive into it, the pentatope's facet and diagonal slices, the triangle and a deep zoom on its base](images/regular.jpg)
+
+### 28.1 One fixed map
+
+The regular form is the corner form seen through a fixed linear map, so the rule, the positions, the level table and every estimator stay as they are, in corner coordinates x. The world (what the camera, the frame and the inset see) is y = M x + T (`frame.shape_map`).
+
+- M = R A with A = I + c J, J the matrix of ones and c = (sqrt(n + 1) - 1) / n (2D 0.366, 3D 1/3, 4D 0.309). A leaves every direction across the diagonal alone and stretches the diagonal (1, ..., 1) by 1 + n c = sqrt(n + 1). The corner simplex's edges e_i - e_j keep their length sqrt(2), and its edges from the origin, e_i, grow from 1 to sqrt(2): the simplex is regular.
+- R stands the shape up. 2D: the edge from the origin to A e1 lies on the x-axis, so the triangle sits on its base with the corner (0, 1) on top. 3D: the direction -(1, 1, 1) goes to +y, so the corner at the origin is the apex and the face e1 e2 e3 lies flat below it. 4D: no turn.
+- T moves the shape's box to the positive corner (2D and 4D: T = 0).
+
+The cube's shapes and the corner form use M = I, T = 0, and the code skips the map for them, so their pictures and paths stay bit for bit.
+
+### 28.2 Why the estimators stay sound
+
+A's eigenvalues are 1 (n - 1 times) and sqrt(n + 1), so its smallest singular value is 1: |M d| >= |d| for every d. A ball of radius r around a world point maps into a set of corner coordinates within r of the image, so a corner-space distance bound r is also a world-space bound. The marcher and the camera's free distance therefore step by the same corner-space estimate along the world ray. A world ray y + t u is the corner ray x + t M^-1 u: the direction is not a unit vector any more (its length is between 1 / sqrt(n + 1) and 1), but the parameter t is still the world distance, and the steps, the footprint (t times the pixel angle), the far limit and the false-hit check (27.7, a box exit in t) all read t. The level table's reach (`far`) is a corner-space distance and covers the world ball of the same radius.
+
+### 28.3 Cameras
+
+`CameraND` keeps `pos` in corner coordinates and everything else in the world: the frame F, the eye (`eye_world()` = M x + T), the centre and vertices, the slice offset, the leash. Every move goes through `_move(d)`, which moves `pos` by M^-1 d; `free(u)` marches along M^-1 u. `Fx` = M^-1 F is the frame the renderer and the numpy rays use: the shader is unchanged and gets `uFrame` = Fx. Its normal (the face's corner axis N projected with Fx^T N, normalized) is the world normal M^-T N in camera coordinates, and the occlusion samples step along Fx n, the world normal's image. The W-depth style colours by the corner coordinate w (`w_ref` uses x).
+
+`Camera2D` does the same in 2D: `center_world()`, `set_view`, `pan`, `fly` and the zoom's cursor point go through M; the carpet shader gets `uMap` = M^-1 (2 x 2) and reads the table at `uMap * (c * uPixel)`. Reset centres the shape's box at 1.25 times its height. A cell of the table is up to sqrt(3) wider on screen than in corner units, so the anchor rule (15.1, 27.4) works one level finer in the regular form (`stretch`), the table keeps that one extra row, and the anchor check reads it; the point under the cursor then moves by under half a pixel per notch, as in the other forms.
+
+### 28.4 Slices and start views
+
+The 4D presets are the corner form's slices seen through the map (`PRESETS_R`): the hyperplane (x - c) . a = h becomes (y - M c) . a' = h' with a' = M^-T a / |M^-T a| and h' = h / |M^-T a|. "Corner" is called "Facet" here, since next to w = 0 lies a regular facet. The diagonal slice x + y + z + w = 1/2 is the same regular Sierpinski tetrahedron in both forms (A moves it along the diagonal only), and keeps its start eye. The 3D start eye (`START_R`) looks at the centroid from the front left and a little above, with the apex up.
+
+### 28.5 Where it shows
+
+- **Explore tab.** The shape list has the simplex twice: "Sierpinski tetrahedron" (regular) and "Sierpinski tetrahedron, corner form". A simplex chosen from another shape starts regular; changing m keeps the form, and the halving rules (m > 2) are shown in corner form. Switching the form resets the view.
+- **Inset map.** The regular shapes are centred on the map; the 2D map draws the shape's outline (square or triangle) instead of the square.
+- **Command line.** `render --simplex` renders the regular form, `--simplex --corner` the corner form.
+- **Settings.** `regular` is saved with the shape; settings from 0.7 without it load the corner form.
+
+### 28.6 The triangle's holes
+
+In 2D a hole was coloured by the width of the row that removes it. For the triangle that drew each middle triangle as a staircase of squares (or rhombi) of different shades, and the half of the cell outside the triangle as a large hole. In both forms of the triangle (`uTri`) the carpet now gives a removed point the colour of the middle triangle it lies in, and draws the outside of the big triangle as background.
+
+- **Outside.** The big triangle's long side x + y = 1 is passed as `uEdge`, the value of q_x + q_y there in local units from the view centre, computed from the integer digits (`Camera2D.edge()`), so it is exact next to the side at any depth. Points beyond it are background, including samples on dyadic walls that read as kept.
+- **Middle triangles.** A removed point's first level with digit pair (1, 1) is k. Going up, the levels with one digit 1 keep it outside the cells' triangles, and the finest level j < k with digit pair (0, 0) puts it in the middle triangle of its level-(j - 1) cell: the lower half on both axes and above that cell's long side. `triangleRow` finds the coarsest row whose period cell [lo - w, lo + w) has the point in its middle triangle; the long side's position per row, lo.x + lo.y - w, is computed in float64 on the CPU (`uDiag`) so the test is exact near the side. When that row is not in the table (its removed region is beyond `far`) the hole is wider than the view and takes the largest shade. A kept sample on a dyadic wall inside a middle triangle (27.4) is a hole too.
+
+### 28.7 Tests
+
+- `test_frame.py`: the regular vertices have every edge sqrt(2), the smallest singular value is 1, the 2D and 3D shapes stand on a side or face, and the regular presets are the corner slices seen through the map (the diagonal slice: a regular tetrahedron).
+- `test_rule.py`: only base 2 with m = 2 has a regular form; names, saving and the shape list. `test_ui.py`: the form switch in the app and the inset geometry.
+- `test_camera.py`: the camera fuzz in regular 3D and 4D never enters the solid; moves are world moves; no kept point lies on a ray before its free distance; a form switch resets the view and changes the presets. `test_camera2d.py`: zoom keeps the point under the cursor within half a pixel in world coordinates down to 2^-100, pan follows the mouse, the anchor never ends in a hole, and `edge()` is exact at depth.
+- `test_shader.py`: three regular scenes (tetrahedron overview and dive, pentatope dive on an oblique slice) against numpy with the frame M^-1 F. `test_carpet.py`: three regular triangle cases through `uMap`, and the triangle colouring: the outside is background and the big middle triangle is one colour, in both forms.
+- Scripted session: the tetrahedron, triangle and pentatope start regular, and each switches to its corner form.

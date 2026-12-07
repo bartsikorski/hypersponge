@@ -19,7 +19,7 @@ from pathlib import Path
 import moderngl
 import numpy as np
 
-from ..core.levels import MAXLEV
+from ..core.levels import BIG, MAXLEV
 from ..core.mask import Mask
 from .styles import PALETTES, STYLES, StyleSettings
 
@@ -101,6 +101,8 @@ class Program:
         p["uW"].write(pad(w))
         if "uLevelNo" in p:
             p["uLevelNo"].write(pad(tb.level.astype("i4"), "i4"))
+        if "uDiag" in p:                          # the triangle's middle triangles (design 28.6)
+            p["uDiag"].write(pad(np.clip(tb.lo[:, 0] + tb.lo[:, 1] - tb.w, -BIG, BIG).astype("f4")))
         p["uBoxLo"].value = tuple(float(v) for v in blo)
         p["uBoxHi"].value = tuple(float(v) for v in bhi)
         p["uOff"].value = tuple(float(v) for v in tb.off)
@@ -296,14 +298,15 @@ class Renderer:
         if cam.mode == "2d":
             p = self.carpet
             p.set_table(cam.table)
+            p.prog["uMap"].write(cam.Mi[:2, :2].astype("f4").T.tobytes())
             p.set(uRes=(float(w), float(h)), uPixel=float(cam.height / h), uJitter=jit,
                   uSS=int(st.supersample), uCut=float(cam.cut), uStyle=STYLES[st.style_for("2d")],
                   uPalette=PALETTES[st.palette], uBg=tuple(st.bg), uInvert=1.0 if st.inverted else 0.0,
-                  uOutMode=out_mode)
+                  uOutMode=out_mode, uTri=1 if cam.rule.simplex else 0, uEdge=float(cam.edge()))
             return p
         p = self.march
         p.set_table(cam.table)
-        p.prog["uFrame"].write(cam.F.astype("f4").T.tobytes())
+        p.prog["uFrame"].write(cam.Fx.astype("f4").T.tobytes())
         p.set(uPix=float(cam.pix * cam.H / h), uFar=float(cam.far), uRes=(float(w), float(h)), uJitter=jit,
               uMaxSteps=int(st.max_steps), uLod=float(st.lod), uStyle=STYLES[st.style_for(cam.mode)],
               uPalette=PALETTES[st.palette], uBg=tuple(st.bg), uFog=1.0 if st.fog else 0.0,

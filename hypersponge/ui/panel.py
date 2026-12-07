@@ -17,8 +17,8 @@ from .theme import V2, V4, section
 
 MODE_ORDER = ("2d", "3d", "4d")
 MODE_SHORT = {"2d": "2D", "3d": "3D", "4d": "4D"}
-PRESET_LABELS = {"menger": "Menger", "corner": "Corner", "dust": "Dust", "diagonal": "Diagonal", "face diagonal": "Face diag.",
-                 "cell diagonal": "Cell diag.", "generic": "Generic"}
+PRESET_LABELS = {"menger": "Menger", "corner": "Corner", "facet": "Facet", "dust": "Dust", "diagonal": "Diagonal",
+                 "face diagonal": "Face diag.", "cell diagonal": "Cell diag.", "generic": "Generic"}
 JOGS = (("xy", 0, 1), ("xz", 0, 2), ("yz", 1, 2), ("xw", 0, 3), ("yw", 1, 3), ("zw", 2, 3))
 JOG_SPEED = 0.5                     # plane jogs: degrees per pixel dragged
 AUTO_PLANES = ("right", "up", "forward")
@@ -132,7 +132,7 @@ def tab_explore(app) -> None:
     if changed and idx < len(choices):
         c = choices[idx][1]
         if c["mask"] is None:
-            app.set_rule(m=c["m"], base=c["base"])
+            app.set_rule(m=c["m"], base=c["base"], regular=c["regular"])
         else:
             app.set_rule(mask=c["mask"], base=3)
     rule = app.rule
@@ -148,7 +148,8 @@ def tab_explore(app) -> None:
             toggle_piece(app, toggled)
     else:
         theme.note("Halves at every level: a piece goes where m or more coordinates are in the upper "
-                   "half. m = 2 is the Sierpinski triangle, tetrahedron or pentatope, in corner form.")
+                   "half. m = 2 is the Sierpinski triangle, tetrahedron or pentatope, regular or in "
+                   "the corner of the cube (corner form); m > 2 is shown in corner form.")
     theme.note(app.rule.label())
     unlimited = rule.max_level is None
     ch, unlimited_new = imgui.checkbox("Unlimited levels", unlimited)

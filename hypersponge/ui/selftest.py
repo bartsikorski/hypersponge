@@ -183,9 +183,11 @@ class SelfTest:
         q = np.zeros((gx.size, 4))
         q[:, 0] = gx.ravel() * cam.pixel
         q[:, 1] = gy.ravel() * cam.pixel
+        if cam.regular:                          # screen offsets in the corner coordinates (design 28)
+            q = q @ cam.Mi.T
 
         def kept(dx, dy):
-            return removal_row(q + np.array([dx, dy, 0.0, 0.0]) * cam.pixel, cam.table, cam.cut * cam.pixel,
+            return removal_row(q + cam.cursor_local((dx, dy)), cam.table, cam.cut * cam.pixel,
                                dtype=np.float64) == -1
         # a sample exactly on the wall between two holes reads as kept (in base 2 pixel centres can
         # land on dyadic walls): ask for material a twentieth of a pixel away on each axis too
@@ -206,7 +208,7 @@ class SelfTest:
         gx, gy = np.meshgrid(np.linspace(-0.42, 0.42, 25) * W, np.linspace(-0.42, 0.42, 15) * H)
         d = np.stack([gx.ravel() * cam.pix, gy.ravel() * cam.pix, np.ones(gx.size)], axis=1)
         d /= np.linalg.norm(d, axis=1)[:, None]
-        _, hit, _ = march(cam.table, d @ cam.F[:, :3].T, cam.pix, cam.far)
+        _, hit, _ = march(cam.table, d @ cam.Fx[:, :3].T, cam.pix, cam.far)
         good = np.nonzero(hit)[0]
         if good.size == 0:
             return prefer[0] * W, prefer[1] * H
@@ -807,6 +809,7 @@ class SelfTest:
               ("piece_toggle_3d", piece_toggle(0)),
               ("tetrahedron_3d", changed(lambda: a.set_rule(m=2, base=2))),
               ("dive_tetrahedron_3d", dive_simplex(40)),
+              ("tetrahedron_corner_3d", changed(lambda: a.set_rule(regular=False))),
               ("halving_3d", changed(lambda: a.set_rule(m=3))),
               ("restore_3d", restore_3d),
               ("keys_then_home", keys_then_home),
@@ -835,6 +838,7 @@ class SelfTest:
               ("piece_toggle_2d", piece_toggle(4)),
               ("triangle_2d", changed(lambda: a.set_rule(m=2, base=2))),
               ("deep_triangle_2d", lambda: deep_2d(400)),
+              ("triangle_corner_2d", changed(lambda: a.set_rule(regular=False))),
               ("restore_2d", restore_2d),
               ("deep_2d", deep_2d),
               ("home_again_2d", go_home),
@@ -859,6 +863,9 @@ class SelfTest:
               ("m_2_4d", changed(lambda: a.set_rule(m=2))),
               ("pentatope_4d", changed(lambda: a.set_rule(base=2))),
               ("dive_pentatope_4d", dive_simplex(30)),
+              ("tab_slice_pentatope", panel_tab("slice")),
+              ("tab_explore_pentatope", panel_tab("explore")),
+              ("pentatope_corner_4d", changed(lambda: a.set_rule(regular=False))),
               ("sponge_4d", changed(lambda: a.set_rule(base=3))),
               ("style_wdepth_4d", changed(set_style(style="wdepth"))),
               ("style_axes_4d", changed(set_style(style="axes"))),
