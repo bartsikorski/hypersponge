@@ -74,10 +74,10 @@ def test_zoom_out_returns_and_stops_and_pan_follows():
     assert all(abs(float((a - b) / hw)) < 1e-12 for a, b in zip(x0, x1))
 
 
-@pytest.mark.parametrize("m,base", [(2, 3), (1, 3), (2, 2)])
-def test_anchor_rule_never_ends_in_a_hole(m, base):
+@pytest.mark.parametrize("m,base,regular", [(2, 3, False), (1, 3, False), (2, 2, False), (2, 2, True)])
+def test_anchor_rule_never_ends_in_a_hole(m, base, regular):
     rng = np.random.default_rng(3)
-    cam = new_cam(m, base)
+    cam = Camera2D(Rule(2, m, base=base, regular=regular), 1920, H)
     events = 0
     while cam.pos.E < 400:
         for half in (40, 200, 400):                     # a pixel near the centre that shows material
@@ -85,6 +85,7 @@ def test_anchor_rule_never_ends_in_a_hole(m, base):
             q = np.zeros((xs.size, 4))
             q[:, 0] = (xs.ravel() + 0.5) * cam.pixel
             q[:, 1] = (ys.ravel() + 0.5) * cam.pixel
+            q = q @ cam.Mi.T                            # the regular form: corner coordinates (design 28)
             kept = np.nonzero(removal_row(q, cam.table, cam.pixel / 3, np.float64) == -1)[0]
             if kept.size:
                 break
@@ -94,7 +95,7 @@ def test_anchor_rule_never_ends_in_a_hole(m, base):
         for _ in range(int(rng.integers(1, 12))):
             cam.zoom(1, cur)
             events += 1
-            q = np.array([[cur[0] * cam.pixel, cur[1] * cam.pixel, 0, 0]])
+            q = cam.cursor_local(cur)[None]
             assert cam.table.covered == 0, (m, events, cam.pos.E)
             assert removal_row(q, cam.table, cam.pixel / 3, np.float64)[0] == -1, (m, events, cam.pos.E)
 
@@ -153,3 +154,46 @@ def test_key_changes_with_every_view_change():
     assert len({k0, k1, k2, k3}) == 4
     cam.resize(800, 600)
     assert cam.key() == k3
+
+
+# ---- the regular triangle (design 28) -------------------------------------------------------------
+def test_regular_triangle_zoom_pan_in_world_coordinates():
+    cam = Camera2D(Rule(2, 2, base=2, regular=True), 1920, H)
+    assert np.allclose(cam.center_world(), (np.sqrt(0.5), np.sqrt(6) / 4))
+    assert cam.height == pytest.approx(START_HEIGHT * np.sqrt(1.5))
+    rnd = random.Random(9)
+    worst = 0.0
+    for _ in range(600):
+        cur = (rnd.uniform(-900, 900), rnd.uniform(-500, 500))
+        before = under_cursor_x(cam, cur)
+        deep = cam.pos.E >= 3
+        cam.zoom(rnd.choice([1, 1, 2, -1]), cur)
+        after = under_cursor_x(cam, cur)
+        if deep and cam.pos.E >= 3:                       # the shift in world units, from exact fractions
+            s = F(2) ** cam.pos.E
+            d = cam.M[:2, :2] @ np.array([float((a - b) * s) for a, b in zip(after, before)])
+            worst = max(worst, float(np.abs(d).max()) / cam.height)
+        assert cam.table.dropped == 0
+    assert worst < 0.5 / H and cam.pos.E > 100
+    c0 = cam.center_world()
+    cam.pan(30.0, -40.0)                                                 # the picture follows the mouse
+    assert np.allclose(cam.center_world() - c0, np.array([-30.0, 40.0]) * cam.world_height() / H, rtol=1e-6)
+    cam.set_rule(Rule(2, 2, base=2))                                     # the corner form: start over
+    assert cam.pos.E == 0 and np.allclose(cam.center_world(), (0.5, 0.5)) and cam.height == START_HEIGHT
+
+
+def under_cursor_x(cam, cur):
+    """The corner coordinates under a cursor, exactly."""
+    X = cam.pos.exact()
+    s = F(cam.rule.base) ** cam.pos.E
+    q = cam.cursor_local(cur)
+    return [X[i] + F(float(q[i])) / s for i in range(2)]
+
+
+def test_regular_triangle_edge_is_exact():
+    cam = Camera2D(Rule(2, 2, base=2, regular=True), 640, 360)
+    for _ in range(80):
+        cam.zoom(1, (0.0, 0.0))
+    X = cam.pos.exact()
+    want = (1 - X[0] - X[1]) * F(2) ** cam.pos.E
+    assert abs(cam.edge() - float(want)) <= 1e-9 * max(1.0, abs(float(want)))

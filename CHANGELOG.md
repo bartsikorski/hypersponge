@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 (unreleased)
+
+The simplex family in its regular form.
+
+- **Regular Sierpinski triangle, tetrahedron and pentatope.** The Explore tab's shape list now has
+  each simplex twice: the regular form, with every edge the same length, and the corner form of
+  0.7.0. A simplex picked from another shape starts regular; the halving rules (m = 3, 4) stay in
+  corner form. The triangle stands on its base and the tetrahedron on a face, apex up.
+- Zoom still has no limit: positions stay in the corner form's base-2 digits and the camera sees
+  them through a fixed linear map that never shortens a distance, so the distance estimates, the
+  motion rule and the picture checks carry over unchanged.
+- **4D slices of the regular pentatope**: the corner form's presets seen through the same map.
+  The start slice is again the regular Sierpinski tetrahedron; "Corner" is called "Facet" here.
+- **Triangle holes drawn whole.** In 2D each middle triangle of the Sierpinski triangle is now one
+  hole with one colour (in the Levels style, the colour of its level), and the area outside the
+  big triangle is background. This applies to the corner form too.
+- The inset map draws the triangle's outline in 2D and centres the regular shapes.
+- `render --simplex` renders the regular form, `--simplex --corner` the corner form.
+- Settings saved by 0.7.0 with a simplex open it in corner form.
+- Tests: the map's geometry and presets, the camera fuzz in regular 3D and 4D, world-space zoom
+  and pan in 2D, three marcher scenes and three carpet cases in regular form, the triangle hole
+  colours, and a corner-form switch in each mode of the scripted session.
+
 ## 0.7.0 (unreleased)
 
 The simplex family: the Sierpinski triangle, tetrahedron and pentatope, in corner form.

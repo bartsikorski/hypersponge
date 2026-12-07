@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from hypersponge.core import mask as masks
-from hypersponge.core.frame import slice_basis
+from hypersponge.core.frame import START_R, shape_centre, shape_map, slice_basis
 from hypersponge.core.levels import level_table, normalize
 from hypersponge.core.position import Pos
 from hypersponge.core.sdf import de_table, march
@@ -85,6 +85,26 @@ def scenes():
     eye = target - 2.2 * (B @ np.array([-.4, -.3, .866]))
     F3 = frame_look(eye, target, [0, 1, 0], B)
     out.append(("pentatope, oblique, depth", zoom_in(eye, F3, 4, 2, 24, b=2), F3, 4, 2, 240.0, "wdepth"))
+    # the regular form (design 28): world frames, the marcher gets M^-1 F in corner coordinates
+    M, T = shape_map(3, True)
+    Mi = np.linalg.inv(M)
+    cy = shape_centre(3, True, True)
+    eye = cy + B3 @ START_R
+    F3 = frame_look(eye, cy, [0, 1, 0], B3)
+    x_eye = Mi @ (eye - T)
+    out.append(("regular tetrahedron overview", Pos.from_floats(x_eye, 0, 2), Mi @ F3, 3, 2, 80.0, "levels"))
+    F3 = frame_look(eye, M @ np.array([1 / 8, 1 / 4, 1 / 2, 0]) + T, [0, 1, 0], B3)
+    # (sponge colours: in the levels style the rows that tie on shared walls (design 27.3) pick colours)
+    out.append(("regular tetrahedron, depth", zoom_in(x_eye, Mi @ F3, 3, 2, 24, b=2), Mi @ F3, 3, 2, 240.0,
+                "sponge"))
+    M, _ = shape_map(4, True)
+    Mi = np.linalg.inv(M)
+    B = slice_basis([1, 2, 3, 4])[:, :3]
+    target = M @ np.array([1 / 16, 1 / 8, 1 / 4, 1 / 2])
+    eye = target - 2.2 * (B @ np.array([-.4, -.3, .866]))
+    F3 = frame_look(eye, target, [0, 1, 0], B)
+    out.append(("regular pentatope, oblique, depth", zoom_in(Mi @ eye, Mi @ F3, 4, 2, 24, b=2), Mi @ F3, 4, 2, 240.0,
+                "axes"))
     return out
 
 

@@ -68,13 +68,16 @@ def make_camera(args, size):
     try:
         if args.simplex and (args.shape or args.keep):
             raise UsageError("--simplex has no kept pieces: leave out --shape and --keep")
-        rule = Rule(n, m, args.max_level, shape_mask(n, args.shape, args.keep), 2 if args.simplex else 3)
+        if args.corner and not args.simplex:
+            raise UsageError("--corner is for --simplex")
+        rule = Rule(n, m, args.max_level, shape_mask(n, args.shape, args.keep), 2 if args.simplex else 3,
+                    regular=bool(args.simplex and not args.corner))
     except ValueError as e:
         raise UsageError(str(e))
     cursor = _pair(args.cursor, "--cursor") if args.cursor else (0.0, 0.0)
     if n == 2:
         cam = Camera2D(rule, *size)
-        center = _pair(args.center, "--center") if args.center else (0.5, 0.5)
+        center = _pair(args.center, "--center") if args.center else tuple(cam.home)
         height = args.height if args.height else None
         if height is not None and not height > 0:
             raise UsageError("--height must be positive")
@@ -175,7 +178,7 @@ def shader_check(ctx) -> list:
         dc = np.stack([(xs + 0.5 - W / 2) * cam.pix, (ys + 0.5 - H / 2) * cam.pix, np.ones((H, W))], -1)
         dc = dc.reshape(-1, 3).astype(np.float32)
         dc /= np.linalg.norm(dc, axis=1)[:, None]
-        D = (dc @ cam.F[:, :3].T.astype(np.float32)).astype(np.float32)
+        D = (dc @ cam.Fx[:, :3].T.astype(np.float32)).astype(np.float32)
         t, hit, n_steps = march(cam.table, D, cam.pix, cam.far, max_steps=st.max_steps, lod=st.lod)
         hit = hit | ((n_steps >= st.max_steps) & (t <= cam.far))
         gh = data[:, 1] > 0.5
@@ -317,7 +320,9 @@ def build_parser():
                    help="kept pieces from a preset: vicsek-cross, vicsek-saltire, corners-removed, mosely-snowflake")
     r.add_argument("--simplex", action="store_true",
                    help="the simplex family (halves at each level): with m = 2 the Sierpinski triangle, "
-                        "tetrahedron or pentatope")
+                        "tetrahedron or pentatope, regular")
+    r.add_argument("--corner", action="store_true",
+                   help="with --simplex: the corner form, in the unit cube's corner, instead of the regular one")
     r.add_argument("--keep", default=None,
                    help="kept pieces as 3^n digits 0/1 (index d_0 + 3 d_1 + 9 d_2 + 27 d_3)")
     r.add_argument("--style", default="sponge")

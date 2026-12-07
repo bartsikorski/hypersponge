@@ -3,7 +3,7 @@
 A small desktop explorer for one fractal family in three modes: the Sierpinski carpet (2D), the
 Menger sponge (3D) and the 4D Menger sponge seen through a moving 3D slice. All three zoom
 without limit. The same rule with halves instead of thirds gives the Sierpinski triangle,
-tetrahedron and pentatope, also without a zoom limit.
+tetrahedron and pentatope, also without a zoom limit, regular or in the corner of the cube.
 
 **Status: stage 4, extras.** All three modes work: the 2D carpet, the 3D Menger sponge and the 4D
 sponge seen through a 3D slice that turns and slides. Zoom has no limit in all three. Version
@@ -12,7 +12,9 @@ runs, and game controller support.
 
 ![The interface in 4D (software OpenGL)](docs/images/interface.jpg)
 
-![The simplex family: the Sierpinski tetrahedron, a dive into it, two slices of the pentatope, the triangle and a halving rule](docs/images/simplices.jpg)
+![The regular simplices: the Sierpinski tetrahedron, a dive into it, two slices of the pentatope, the triangle and a deep zoom on its base](docs/images/regular.jpg)
+
+![The corner form of 0.7.0: the tetrahedron, a dive into it, two slices of the pentatope, the triangle and a halving rule](docs/images/simplices.jpg)
 
 ![Fourteen stills rendered by the prototype](prototype/images/contact_sheet.png)
 
@@ -33,6 +35,7 @@ run.bat render -o sponge.png --dive 200 --cursor 30,-12
 run.bat render -o slice.png --mode 4d --preset generic --style wdepth
 run.bat render -o cross.png --shape vicsek-cross --style levels
 run.bat render -o tetra.png --simplex --style levels
+run.bat render -o corner.png --simplex --corner --mode 2d
 run.bat render -o deep.png --mode 2d --dive 1500 --cursor 137.5,-120.5
 run.bat info                                OpenGL details and the shader checks
 run.bat bench                               frame times on this GPU
@@ -47,7 +50,8 @@ and Shift + left-drag turns the slice into the fourth direction, Shift + wheel (
 period) slides it, and 1 2, 3 4, 5 6 turn right, up or forward into the fourth direction. The
 Explore tab's shape list and grid editor make other shapes: click the pieces of a cell to keep
 or remove them (Vicsek cross, snowflake and others are in the list). At the end of the list are
-the Sierpinski triangle, tetrahedron and pentatope, which halve instead of splitting in thirds.
+the Sierpinski triangle, tetrahedron and pentatope, which halve instead of splitting in thirds,
+in their regular form and in corner form.
 The side panel's 4D slice
 tab has six presets, the offset, turns in each plane, auto slide and auto turn. Everywhere: Home to reset, Tab to hide the interface, F1 for the controls, M for the inset
 map, F11 for full screen, F12 to save a PNG. The icon row top right switches modes, and the

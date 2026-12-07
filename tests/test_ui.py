@@ -11,15 +11,15 @@ from hypersponge.ui.panel import depth_text
 
 
 def test_inset_square_and_view():
-    sq0, sq1, v0, v1, dot = inset.geometry_2d((0.5, 0.5), 0.5, 1.0, (0.0, 0.0))
+    sq0, sq1, v0, v1, dot, _ = inset.geometry_2d((0.5, 0.5), 0.5, 1.0, (0.0, 0.0))
     assert sq1[0] - sq0[0] == pytest.approx(inset.SCALE_2D) and sq1[1] - sq0[1] == pytest.approx(inset.SCALE_2D)
     assert v1[0] - v0[0] == pytest.approx(0.5 * inset.SCALE_2D) and dot is None
     assert (v0[0] + v1[0]) / 2 == pytest.approx(inset.BOX / 2)
     # a wide view is shrunk so that it fits
-    sq0, sq1, v0, v1, dot = inset.geometry_2d((0.5, 0.5), 1.25, 16 / 9, (0.0, 0.0))
+    sq0, sq1, v0, v1, dot, _ = inset.geometry_2d((0.5, 0.5), 1.25, 16 / 9, (0.0, 0.0))
     assert v1[0] - v0[0] == pytest.approx(inset.FIT) and 0 <= v0[0] and v1[0] <= inset.BOX
     # a tiny view is a dot at its centre, y down
-    sq0, sq1, v0, v1, dot = inset.geometry_2d((0.25, 0.75), 1e-6, 1.6, (10.0, 20.0))
+    sq0, sq1, v0, v1, dot, _ = inset.geometry_2d((0.25, 0.75), 1e-6, 1.6, (10.0, 20.0))
     assert dot == pytest.approx((10 + 100 - 0.25 * inset.SCALE_2D, 20 + 100 - 0.25 * inset.SCALE_2D))
 
 
@@ -188,3 +188,31 @@ def test_4d_shift_drag_shift_wheel_turn_and_slide_keys():
     assert cam.key() == k
     app.handle_input(InputSnapshot(pressed={"home"}), 0.016)
     assert cam.overview() and np.allclose(cam.ana(), np.ones(4) / 2) and abs(cam.h()) < 1e-12
+
+
+def test_simplex_form_switch_and_inset():
+    """design 28: a simplex chosen from another shape starts regular and keeps its form"""
+    app = make_app("3d")
+    app.set_rule(m=2, base=2)
+    assert app.rule.regular and app.camera.regular and app.camera.depth == 0
+    app.set_rule(regular=False)
+    assert app.rule.simplex and not app.rule.regular and not app.camera.regular
+    app.set_rule(m=3)                                                      # a halving rule: corner form
+    assert not app.rule.regular
+    app.set_rule(m=2)                                                      # back to the simplex: regular
+    assert app.rule.regular
+    edges, eye, tip = inset.geometry_nd(app.camera.eye_world(), app.camera.F[:, 2], 3, (0.0, 0.0),
+                                        simplex=True, regular=True)
+    assert len(edges) == 6
+    assert all(0 < p[0] < inset.BOX and 0 < p[1] < inset.BOX for e in edges for p in e)
+    tri = np.array([[0.0, 0.0], [np.sqrt(2), 0.0], [np.sqrt(0.5), np.sqrt(1.5)]])
+    b0, b1, v0, v1, dot, outline = inset.geometry_2d(tri.mean(axis=0), 1.5, 16 / 9, (0.0, 0.0), verts=tri)
+    assert len(outline) == 3 and outline[0][1] == pytest.approx(outline[1][1])      # flat base, y down
+    assert outline[2][1] < outline[0][1] and b1[0] - b0[0] == pytest.approx(outline[1][0] - outline[0][0])
+
+
+def test_preset_labels_cover_every_shape():
+    from hypersponge.core.frame import PRESETS, PRESETS_2, PRESETS_R
+    from hypersponge.ui.panel import PRESET_LABELS
+    for d in (PRESETS, PRESETS_2, PRESETS_R):
+        assert set(d) <= set(PRESET_LABELS)
