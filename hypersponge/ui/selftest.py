@@ -18,7 +18,7 @@ import numpy as np
 from imgui_bundle import hello_imgui
 
 from ..core import mask as masks
-from ..core.sdf import removal_row
+from ..core.sdf import march, removal_row
 from ..render.context import describe
 from ..render.styles import StyleSettings
 
@@ -183,10 +183,33 @@ class SelfTest:
         q = np.zeros((gx.size, 4))
         q[:, 0] = gx.ravel() * cam.pixel
         q[:, 1] = gy.ravel() * cam.pixel
-        row = removal_row(q, cam.table, cam.cut * cam.pixel, dtype=np.float64)
-        good = np.nonzero(row == -1)[0]
+
+        def kept(dx, dy):
+            return removal_row(q + np.array([dx, dy, 0.0, 0.0]) * cam.pixel, cam.table, cam.cut * cam.pixel,
+                               dtype=np.float64) == -1
+        # a sample exactly on the wall between two holes reads as kept (in base 2 pixel centres can
+        # land on dyadic walls): ask for material a twentieth of a pixel away on each axis too
+        e = 0.05
+        ok = kept(0, 0) & (kept(e, 0) | kept(-e, 0)) & (kept(0, e) | kept(0, -e))
+        good = np.nonzero(ok)[0]
         if good.size == 0:
             raise AssertionError("no material in view")
+        tx, ty = prefer[0] * W, prefer[1] * H
+        i = good[np.argmin((gx.ravel()[good] - tx) ** 2 + (gy.ravel()[good] - ty) ** 2)]
+        return float(gx.ravel()[i]), float(gy.ravel()[i])
+
+    def hit_cursor(self, prefer=(0.06, 0.04)):
+        """3D and 4D: a cursor offset (pixels from the centre, y up) whose ray hits the shape, near
+        prefer (fractions of the window).  The simplices are thin, so most rays miss."""
+        cam = self.app.camera
+        W, H = cam.W, cam.H
+        gx, gy = np.meshgrid(np.linspace(-0.42, 0.42, 25) * W, np.linspace(-0.42, 0.42, 15) * H)
+        d = np.stack([gx.ravel() * cam.pix, gy.ravel() * cam.pix, np.ones(gx.size)], axis=1)
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        _, hit, _ = march(cam.table, d @ cam.F[:, :3].T, cam.pix, cam.far)
+        good = np.nonzero(hit)[0]
+        if good.size == 0:
+            return prefer[0] * W, prefer[1] * H
         tx, ty = prefer[0] * W, prefer[1] * H
         i = good[np.argmin((gx.ravel()[good] - tx) ** 2 + (gy.ravel()[good] - ty) ** 2)]
         return float(gx.ravel()[i]), float(gy.ravel()[i])
@@ -290,6 +313,30 @@ class SelfTest:
             return {"depth": cam.depth, "frames": frames, "rows": len(cam.table.w), "spread": round(spread, 1),
                     "ok": cam.depth >= 60 and cam.de > 0 and not cam.overview() and spread > 5}
 
+        def dive_simplex(min_depth):
+            """The wheel, each frame under a cursor whose ray hits, down to min_depth (base 2 levels)."""
+            def f():
+                frames = 0
+                cur = None
+                while a.camera.depth < min_depth and frames < 400:
+                    cam = a.camera
+                    if cur is not None:                  # keep the cursor while its ray still hits
+                        d = cam.F[:, :3] @ cam.cursor_dir(cur)
+                        cur = cur if cam.free(d / np.linalg.norm(d))[1] else None
+                    cur = cur or st.hit_cursor()
+                    st.snap.mouse = st.to_mouse(cur)
+                    st.snap.wheel = 2.0
+                    frames += 1
+                    yield
+                yield from st.settle()
+                cam = a.camera
+                spread = float(st.picture().std())
+                return {"rule": cam.rule.label(), "depth": cam.depth, "frames": frames, "rows": len(cam.table.w),
+                        "spread": round(spread, 1),
+                        "ok": cam.depth >= min_depth and cam.de > 0 and not cam.overview() and spread > 5
+                              and cam.table.dropped == 0}
+            return f
+
         def orbit_3d():
             """Middle-drag from the window centre while immersed: the eye circles the point under
             the centre, which stays the same distance ahead."""
@@ -346,7 +393,7 @@ class SelfTest:
 
         def restore_3d():
             a.style = StyleSettings()
-            a.set_rule(m=2, max_level=None)
+            a.set_rule(m=2, max_level=None, base=3)
             a.camera.set_fov(50.0)
             a.camera.set_view_range(40.0)
             yield from st.press("home")
@@ -402,17 +449,17 @@ class SelfTest:
 
         def restore_2d():
             a.style = StyleSettings()
-            a.set_rule(m=2, max_level=None)
+            a.set_rule(m=2, max_level=None, base=3)
             yield from st.press("home")
             yield from st.settle()
             d = diff(start["pic2"], st.picture())
             return {"diff_to_start": round(d, 3), "ok": d < 2.0}
 
-        def deep_2d():
+        def deep_2d(min_depth=300):
             t0 = time.perf_counter()
             frames = 0
             worst = 0.0
-            while a.camera.depth < 300 and frames < 400:
+            while a.camera.depth < min_depth and frames < 400:
                 cur = st.material_cursor()
                 st.snap.mouse = st.to_mouse(cur)
                 st.snap.wheel = 30.0
@@ -424,7 +471,8 @@ class SelfTest:
             spread = float(st.picture().std())
             return {"depth": a.camera.depth, "frames": frames, "seconds": round(time.perf_counter() - t0, 1),
                     "worst_frame_ms": round(worst, 1), "rows": len(tb.w), "covered": int(tb.covered),
-                    "spread": round(spread, 1), "ok": a.camera.depth >= 300 and tb.covered == 0 and spread > 5}
+                    "spread": round(spread, 1),
+                    "ok": a.camera.depth >= min_depth and tb.covered == 0 and spread > 5 and tb.dropped == 0}
 
         # ---- 4D ------------------------------------------------------------------------------
         def on_cube():
@@ -757,6 +805,9 @@ class SelfTest:
               ("vicsek_cross_3d", changed(lambda: a.set_rule(max_level=None, mask=masks.preset("Vicsek cross", 3)))),
               ("snowflake_3d", changed(lambda: a.set_rule(mask=masks.preset("Mosely snowflake", 3)))),
               ("piece_toggle_3d", piece_toggle(0)),
+              ("tetrahedron_3d", changed(lambda: a.set_rule(m=2, base=2))),
+              ("dive_tetrahedron_3d", dive_simplex(40)),
+              ("halving_3d", changed(lambda: a.set_rule(m=3))),
               ("restore_3d", restore_3d),
               ("keys_then_home", keys_then_home),
               ("dive_3d", dive),
@@ -782,6 +833,8 @@ class SelfTest:
               ("max_level_1_2d", changed(lambda: a.set_rule(max_level=1))),
               ("vicsek_saltire_2d", changed(lambda: a.set_rule(max_level=None, mask=masks.preset("Vicsek saltire", 2)))),
               ("piece_toggle_2d", piece_toggle(4)),
+              ("triangle_2d", changed(lambda: a.set_rule(m=2, base=2))),
+              ("deep_triangle_2d", lambda: deep_2d(400)),
               ("restore_2d", restore_2d),
               ("deep_2d", deep_2d),
               ("home_again_2d", go_home),
@@ -804,6 +857,9 @@ class SelfTest:
               ("tab_explore", panel_tab("explore")),
               ("corners_removed_4d", changed(lambda: a.set_rule(mask=masks.preset("Corners removed", 4)))),
               ("m_2_4d", changed(lambda: a.set_rule(m=2))),
+              ("pentatope_4d", changed(lambda: a.set_rule(base=2))),
+              ("dive_pentatope_4d", dive_simplex(30)),
+              ("sponge_4d", changed(lambda: a.set_rule(base=3))),
               ("style_wdepth_4d", changed(set_style(style="wdepth"))),
               ("style_axes_4d", changed(set_style(style="axes"))),
               ("dive_4d", dive_4d),

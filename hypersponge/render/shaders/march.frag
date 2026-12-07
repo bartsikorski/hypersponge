@@ -30,7 +30,11 @@ void main() {
         float foot = t * uPix;
         float d = de(D * t, uLod * foot);
         steps++;
-        if (d < 0.5 * foot) { hit = true; break; }
+        if (d < 0.5 * foot) {
+            float skip = uBase < 2.5 && uMaskOn == 0 ? falseHit(D * t, D, uLod * foot, 0.5 * foot) : 0.0;
+            if (skip == 0.0) { hit = true; break; }
+            d = max(d, skip);                              // a false hit (design 27.7): step on
+        }
         t += max(d, 0.0);
         if (t > uFar) break;
     }

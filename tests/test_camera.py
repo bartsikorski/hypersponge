@@ -299,3 +299,73 @@ def test_mask_fuzz_never_enters_solid(n, name, dive):
             if all(0 <= v < 1 for v in x):
                 assert removal_level(x, mk, cam.depth + 30) > 0, "eye inside the solid"
             assert all(isinstance(v, Fraction) for v in x)
+
+
+# ---- the simplex family, base 2 (design 27) ---------------------------------------------------------
+@pytest.mark.parametrize("n,m,dive", [(3, 2, 60), (3, 3, 40), (4, 2, 40), (4, 3, 30)])
+def test_base2_fuzz_never_enters_solid(n, m, dive):
+    """Every control on the tetrahedron, the pentatope and the halving rules; the eye is checked
+    against the exact digit rule in base 2."""
+    from fractions import Fraction
+
+    from hypersponge.core.sdf import removal_level
+    rule = Rule(n, m, base=2)
+    rnd = random.Random(n * 100 + m + dive)
+    rng = np.random.default_rng(dive + m)
+    cam = CameraND(rule, 640, 400)
+    for _ in range(dive):
+        cam.wheel(1, (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.2, 0.2), 1.0))
+    deepest = 0
+    for step in range(500):
+        r = rnd.random()
+        d = (rnd.uniform(-0.45, 0.45), rnd.uniform(-0.3, 0.3), 1.0)
+        if r < 0.30:
+            cam.wheel(rnd.choice((1, 1, 2, -1)), d)
+        elif r < 0.45:
+            cam.drag_rotate(rnd.uniform(-60, 60), rnd.uniform(-60, 60))
+        elif r < 0.65:
+            cam.fly(rng.normal(0, 1, 3), rnd.uniform(0.005, 0.05), rnd.random() < 0.3)
+        elif r < 0.75:
+            cam.pan(rnd.uniform(-80, 80), rnd.uniform(-80, 80), cam.grab(d[:2]))
+        elif r < 0.85:
+            cam.orbit(rnd.uniform(-60, 60), rnd.uniform(-60, 60), cam.orbit_pivot((d[0] * 300, d[1] * 300)))
+        elif r < 0.92 and n == 4:
+            cam.slide(rnd.choice((-2, -1, 1, 2)))
+        else:
+            cam.update_sigma(0.05)
+        assert cam.de > 0
+        assert cam.table.dropped == 0
+        assert np.linalg.norm(cam.eye_world() - cam.c) <= LEASH + 1e-9
+        deepest = max(deepest, cam.depth)
+        if step % 25 == 0:
+            x = cam.pos.exact()[:n]
+            if all(0 <= v < 1 for v in x):
+                assert removal_level(x, m, cam.depth + 30, b=2) > 0, "eye inside the solid"
+            assert all(isinstance(v, Fraction) for v in x)
+    assert deepest >= 5                       # thin shapes: most random rays miss
+
+
+def test_base2_wheel_reaches_depth_without_entering_solid():
+    """The wheel alone, aimed at a corner of a small copy, dives into the tetrahedron."""
+    from fractions import Fraction
+    cam = CameraND(Rule(3, 2, base=2), 640, 400)
+    target = [Fraction(1, 8), Fraction(1, 4), Fraction(1, 2)]
+    for _ in range(300):
+        X = cam.pos.exact()
+        v = np.array([float((target[i] - X[i]) * 2 ** cam.depth) for i in range(3)] + [0.0])
+        c = cam.F[:, :3].T @ v
+        cam.wheel(1, (c[0] / c[2], c[1] / c[2], 1.0))
+        assert cam.de > 0
+    assert cam.depth > 40 and cam.pos.b == 2
+
+
+def test_base_change_resets_the_view():
+    cam = cam3()
+    for _ in range(40):
+        cam.wheel(1, (0.0, 0.0, 1.0))
+    assert cam.depth > 0
+    cam.set_rule(Rule(3, 2, base=2))
+    assert cam.depth == 0 and cam.pos.b == 2 and cam.de > 0
+    cam.set_rule(Rule(3, 3, base=2))                     # same base: the view stays
+    cam.set_rule(Rule(3, 2))
+    assert cam.pos.b == 3 and cam.depth == 0

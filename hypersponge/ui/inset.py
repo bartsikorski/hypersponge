@@ -2,12 +2,10 @@
 3D cube with the eye and its view direction."""
 from __future__ import annotations
 
-import itertools
-
 import numpy as np
 from imgui_bundle import imgui
 
-from ..core.frame import slice_segments
+from ..core.frame import shape_edges, slice_segments
 from ..render.styles import AXIS_COL
 
 BOX = 200.0               # map size, interface pixels
@@ -42,18 +40,10 @@ def geometry_2d(center, height_world, aspect, box_min, box=BOX):
     return sq0, sq1, v0, v1, dot
 
 
-def cube_edges(n: int = 3) -> list:
-    """The 12 edges of the unit cube (n = 3) or the 32 of the tesseract (n = 4), as 4-vector pairs."""
-    edges = []
-    for corner in itertools.product((0.0, 1.0), repeat=n):
-        for i in range(n):
-            if corner[i] == 0.0:
-                a = np.zeros(4)
-                a[:n] = corner
-                b = a.copy()
-                b[i] = 1.0
-                edges.append((a, b))
-    return edges
+def cube_edges(n: int = 3, simplex: bool = False) -> list:
+    """The 12 edges of the unit cube (n = 3) or the 32 of the tesseract (n = 4), as 4-vector
+    pairs; or the 6 or 10 edges of the corner simplex."""
+    return shape_edges(n, simplex)
 
 
 def nd_to_px(p, n, box_min, box=BOX) -> np.ndarray:
@@ -64,14 +54,14 @@ def nd_to_px(p, n, box_min, box=BOX) -> np.ndarray:
     return np.array([box_min[0] + box / 2.0 + s[0], box_min[1] + box / 2.0 - s[1]])
 
 
-def geometry_nd(eye, forward, n, box_min, box=BOX):
+def geometry_nd(eye, forward, n, box_min, box=BOX, simplex=False):
     """Map pixels (y down) of the cube's edges, the eye (kept on the map's border when it is
     outside) and the end of the view line."""
     mid = np.array([box_min[0] + box / 2.0, box_min[1] + box / 2.0])
 
     def to_px(p):
         return nd_to_px(p, n, box_min, box)
-    edges = [(to_px(a), to_px(b)) for a, b in cube_edges(n)]
+    edges = [(to_px(a), to_px(b)) for a, b in cube_edges(n, simplex)]
     e = to_px(eye)
     tip = to_px(np.asarray(eye, float) + ARROW * np.asarray(forward, float))
     lim = box / 2.0 - 6.0
@@ -83,10 +73,10 @@ def geometry_nd(eye, forward, n, box_min, box=BOX):
     return edges, e, tip
 
 
-def geometry_slice(ana, h, box_min, box=BOX):
+def geometry_slice(ana, h, box_min, box=BOX, simplex=False):
     """4D: map pixels of the slice outline (design 17.4) and of the four axes from the corner
     (0, 0, 0, 0), as (outline segments, [(start, end, label position)] for x, y, z, w)."""
-    outline = [(nd_to_px(a, 4, box_min, box), nd_to_px(b, 4, box_min, box)) for a, b in slice_segments(ana, h)]
+    outline = [(nd_to_px(a, 4, box_min, box), nd_to_px(b, 4, box_min, box)) for a, b in slice_segments(ana, h, simplex=simplex)]
     o = nd_to_px(np.zeros(4), 4, box_min, box)
     axes = []
     for i in range(4):
@@ -115,14 +105,14 @@ def draw_inset(app) -> None:
     dl.add_rect(V(x0, y0), V(x1, y1), _col(1.0, 1.0, 1.0, 0.20), 3.0, 1.0)
     cam = app.camera
     if cam.mode != "2d":
-        edges, e, tip = geometry_nd(cam.eye_world(), cam.F[:, 2], cam.n, (x0, y0))
+        edges, e, tip = geometry_nd(cam.eye_world(), cam.F[:, 2], cam.n, (x0, y0), simplex=cam.simplex)
         dl.push_clip_rect(V(x0 + 2, y0 + 2), V(x1 - 2, y1 - 2), True)
         grey = _col(0.8, 0.8, 0.85, 0.55 if cam.n == 3 else 0.35)
         for a, b in edges:
             dl.add_line(V(*a), V(*b), grey, 1.0)
         white = _col(1.0, 1.0, 1.0, 0.95)
         if cam.n == 4:
-            outline, axes = geometry_slice(cam.ana(), cam.h(), (x0, y0))
+            outline, axes = geometry_slice(cam.ana(), cam.h(), (x0, y0), simplex=cam.simplex)
             for (a, b, lab), col, name in zip(axes, AXIS_COL, "xyzw"):
                 c = _col(*col, 0.9)
                 dl.add_line(V(*a), V(*b), c, 1.5)
